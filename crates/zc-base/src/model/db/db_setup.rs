@@ -23,7 +23,7 @@ const RUN_TABLE: (&str, &str) = (
 	"
 CREATE TABLE IF NOT EXISTS run (
 		id          BLOB PRIMARY KEY,
-		wspace_id      BLOB,
+		space_id      BLOB,
 
 		prompt      TEXT,
 		answer      TEXT,
@@ -47,7 +47,7 @@ const AIR_TABLE: (&str, &str) = (
 CREATE TABLE IF NOT EXISTS aixc (
 		id          BLOB PRIMARY KEY,
 		run_id      BLOB NOT NULL,
-		wspace_id      BLOB,
+		space_id      BLOB,
 		idx         INTEGER NOT NULL,
 		label       TEXT,
 		ctime       INTEGER NOT NULL,
@@ -81,10 +81,10 @@ CREATE TABLE IF NOT EXISTS aixc (
 ) STRICT, WITHOUT ROWID",
 );
 
-const WKS_TABLE: (&str, &str) = (
-	"wspace",
+const SPACE_TABLE: (&str, &str) = (
+	"space",
 	"
-CREATE TABLE IF NOT EXISTS wspace (
+CREATE TABLE IF NOT EXISTS space (
 		id     BLOB PRIMARY KEY,
 		dir    TEXT NOT NULL UNIQUE,
 		label  TEXT,
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS wspace (
 ) STRICT, WITHOUT ROWID",
 );
 
-const ALL_MAIN_TABLES: &[(&str, &str)] = &[RUN_TABLE, AIR_TABLE, WKS_TABLE];
+const ALL_MAIN_TABLES: &[(&str, &str)] = &[RUN_TABLE, AIR_TABLE, SPACE_TABLE];
 
 // endregion: --- Main Tables
 

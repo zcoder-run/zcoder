@@ -29,7 +29,7 @@ pub struct RouterClient {
 
 pub(crate) struct RouterClientInner {
 	pub(crate) outbound: Outbound,
-	pub(crate) wspace_id: Mutex<Option<Id>>,
+	pub(crate) space_id: Mutex<Option<Id>>,
 	pub(crate) model_change_rx: Mutex<Option<ModelChangeRx>>,
 	pub(crate) exec_event_rx: Mutex<Option<ExecEventRx>>,
 	pub(crate) pending_replies: Mutex<Option<PendingReplyMap>>,
@@ -64,7 +64,7 @@ impl RouterClient {
 		let client = Self {
 			inner: Arc::new(RouterClientInner {
 				outbound: Outbound::InProc(router_msg_tx),
-				wspace_id: Mutex::new(None),
+				space_id: Mutex::new(None),
 				model_change_rx: Mutex::new(Some(model_change_rx)),
 				exec_event_rx: Mutex::new(Some(exec_event_rx)),
 				pending_replies: Mutex::new(Some(HashMap::new())),
@@ -93,7 +93,7 @@ impl RouterClient {
 			.await?
 			.ok_or_else(|| Error::custom("connection closed during attach"))?;
 
-		let wspace_id = match reply.data {
+		let space_id = match reply.data {
 			RouterMsgData::AttachOk(id) if reply.msg_id == attach_msg_id => id,
 			RouterMsgData::AttachErr(err) if reply.msg_id == attach_msg_id => return Err(Error::custom(err)),
 			_ => return Err(Error::custom("unexpected response during attach")),
@@ -130,7 +130,7 @@ impl RouterClient {
 			let conn = ClientConn::from_halves("router_client_uds", reader, writer, sink);
 			RouterClientInner {
 				outbound: Outbound::Uds(conn),
-				wspace_id: Mutex::new(Some(wspace_id)),
+				space_id: Mutex::new(Some(space_id)),
 				model_change_rx: Mutex::new(Some(model_rx)),
 				exec_event_rx: Mutex::new(Some(exec_rx)),
 				pending_replies: Mutex::new(Some(HashMap::new())),
@@ -160,10 +160,10 @@ impl RouterClient {
 
 	/// Sends a router message asynchronously.
 	pub async fn send(&self, mut msg: RouterMsg) -> Result<()> {
-		if msg.wspace_id == Id::default()
-			&& let Some(wspace_id) = self.wspace_id()
+		if msg.space_id == Id::default()
+			&& let Some(space_id) = self.space_id()
 		{
-			msg.wspace_id = wspace_id;
+			msg.space_id = space_id;
 		}
 		match &self.inner.outbound {
 			Outbound::InProc(tx) => tx.send(msg).await.map_err(Into::into),
@@ -182,8 +182,8 @@ impl RouterClient {
 	}
 
 	/// Returns the workspace id assigned to this client, if any.
-	pub fn wspace_id(&self) -> Option<Id> {
-		*self.inner.wspace_id.lock().unwrap_or_else(|err| err.into_inner())
+	pub fn space_id(&self) -> Option<Id> {
+		*self.inner.space_id.lock().unwrap_or_else(|err| err.into_inner())
 	}
 
 	/// Takes the model change receiver if it has not been taken yet.
@@ -320,7 +320,7 @@ mod tests {
 		reply_tx
 			.send(RouterMsg {
 				msg_id: test_msg_id,
-				wspace_id: Default::default(),
+				space_id: Default::default(),
 				data: RouterMsgData::ModelRpcRes(ModelRpcReply::DbSize(Ok(1234))),
 			})
 			.await?;
@@ -361,7 +361,7 @@ mod tests {
 		reply_tx_a
 			.send(RouterMsg {
 				msg_id,
-				wspace_id: Default::default(),
+				space_id: Default::default(),
 				data: RouterMsgData::ModelRpcRes(ModelRpcReply::DbSize(Ok(10))),
 			})
 			.await?;
@@ -380,7 +380,7 @@ mod tests {
 		reply_tx_b
 			.send(RouterMsg {
 				msg_id,
-				wspace_id: Default::default(),
+				space_id: Default::default(),
 				data: RouterMsgData::ModelRpcRes(ModelRpcReply::DbSize(Ok(20))),
 			})
 			.await?;
@@ -406,7 +406,7 @@ mod tests {
 		reply_tx
 			.send(RouterMsg {
 				msg_id: msg.msg_id,
-				wspace_id: msg.wspace_id,
+				space_id: msg.space_id,
 				data: RouterMsgData::ModelRpcRes(ModelRpcReply::DbSize(Ok(42))),
 			})
 			.await?;
@@ -444,7 +444,7 @@ mod tests {
 		type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 		use super::*;
-		use crate::WksResolver;
+		use crate::SpaceResolver;
 		use crate::model_change::{ModelChangeEvent, ModelChangeTx, new_model_change_channel};
 		use crate::model_rpc::{ModelRpcCmd, ModelRpcCmdRx, new_model_rpc_cmd_channel};
 		use crate::server::{ConnWatch, RouterServer};
@@ -459,7 +459,7 @@ mod tests {
 			fail: bool,
 		}
 
-		impl WksResolver for StubResolver {
+		impl SpaceResolver for StubResolver {
 			fn resolve<'a>(&'a self, _info: &'a ClientInfo) -> BoxFuture<'a, crate::error::Result<Id>> {
 				Box::pin(async move {
 					if self.fail {
@@ -473,10 +473,10 @@ mod tests {
 
 		struct PathStubResolver;
 
-		impl WksResolver for PathStubResolver {
+		impl SpaceResolver for PathStubResolver {
 			fn resolve<'a>(&'a self, info: &'a ClientInfo) -> BoxFuture<'a, crate::error::Result<Id>> {
 				Box::pin(async move {
-					let id_str = if info.wspace_dir.ends_with("zc-a") {
+					let id_str = if info.space_dir.ends_with("zc-a") {
 						"00000000-0000-0000-0000-000000000001"
 					} else {
 						"00000000-0000-0000-0000-000000000002"
@@ -488,7 +488,7 @@ mod tests {
 
 		async fn start_server(
 			socket_name: &str,
-			resolver: Arc<dyn WksResolver>,
+			resolver: Arc<dyn SpaceResolver>,
 		) -> Result<(PathBuf, ConnWatch, ModelRpcCmdRx, ModelChangeTx)> {
 			let socket_path = std::env::temp_dir().join(socket_name);
 			unlink_if_exists(&socket_path)?;
@@ -533,8 +533,8 @@ mod tests {
 				}
 			});
 
-			let client = RouterClient::uds(&socket_path, ClientInfo::from_wspace_dir("/home/dev/zc-wspace")).await?;
-			assert_eq!(client.wspace_id(), Some(assigned_id));
+			let client = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-space")).await?;
+			assert_eq!(client.space_id(), Some(assigned_id));
 
 			let size = crate::model_rpc::db_size(&client).await?;
 			assert_eq!(size, 42);
@@ -543,16 +543,16 @@ mod tests {
 		}
 
 		#[tokio::test]
-		async fn test_router_client_uds_fanout_filters_by_wspace() -> Result<()> {
+		async fn test_router_client_uds_fanout_filters_by_space() -> Result<()> {
 			let (socket_path, _watch, _rpc_rx, model_tx) =
 				start_server("zc-router-test-uds-fanout.sock", Arc::new(PathStubResolver)).await?;
 
-			let client_a = RouterClient::uds(&socket_path, ClientInfo::from_wspace_dir("/home/dev/zc-a")).await?;
-			let client_b = RouterClient::uds(&socket_path, ClientInfo::from_wspace_dir("/home/dev/zc-b")).await?;
+			let client_a = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-a")).await?;
+			let client_b = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-b")).await?;
 
-			let wspace_a = client_a.wspace_id().ok_or("missing wspace_a")?;
-			let wspace_b = client_b.wspace_id().ok_or("missing wspace_b")?;
-			assert_ne!(wspace_a, wspace_b);
+			let space_a = client_a.space_id().ok_or("missing space_a")?;
+			let space_b = client_b.space_id().ok_or("missing space_b")?;
+			assert_ne!(space_a, space_b);
 
 			let mut model_rx_a = client_a.take_model_change_rx().ok_or("missing rx_a")?;
 			let mut model_rx_b = client_b.take_model_change_rx().ok_or("missing rx_b")?;
@@ -565,7 +565,7 @@ mod tests {
 			);
 			let event = RouterMsg {
 				msg_id: MsgId::new(50),
-				wspace_id: wspace_a,
+				space_id: space_a,
 				data: RouterMsgData::ModelChange(model_event),
 			};
 			model_tx.send(event).await?;
@@ -576,7 +576,7 @@ mod tests {
 			let timeout_b = tokio::time::timeout(Duration::from_millis(50), model_rx_b.recv()).await;
 			assert!(
 				timeout_b.is_err(),
-				"client b should not have received event for wspace_a"
+				"client b should not have received event for space_a"
 			);
 
 			Ok(())
@@ -591,7 +591,7 @@ mod tests {
 			let (socket_path, mut watch, _rpc_rx, _model_tx) =
 				start_server("zc-router-test-uds-attach-err.sock", resolver).await?;
 
-			let res = RouterClient::uds(&socket_path, ClientInfo::from_wspace_dir("/home/dev/zc-err")).await;
+			let res = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-err")).await;
 			assert!(res.is_err());
 			let err_msg = res.unwrap_err().to_string();
 			assert!(
@@ -606,7 +606,7 @@ mod tests {
 		}
 
 		#[tokio::test]
-		async fn test_router_client_uds_send_stamps_wspace_id() -> Result<()> {
+		async fn test_router_client_uds_send_stamps_space_id() -> Result<()> {
 			let assigned_id = Id::try_from("00000000-0000-0000-0000-000000000088".to_string())?;
 			let resolver = Arc::new(StubResolver {
 				id: assigned_id,
@@ -615,9 +615,9 @@ mod tests {
 			let (socket_path, _watch, _rpc_rx, _model_tx) =
 				start_server("zc-router-test-uds-stamp.sock", resolver).await?;
 
-			let client = RouterClient::uds(&socket_path, ClientInfo::from_wspace_dir("/home/dev/zc-stamp")).await?;
+			let client = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-stamp")).await?;
 			let msg = RouterMsg::new(RouterMsgData::Exec(crate::exec::ExecCmd::RunPrompt("test".to_string())));
-			assert_eq!(msg.wspace_id, Id::default());
+			assert_eq!(msg.space_id, Id::default());
 
 			client.send(msg).await?;
 			Ok(())
@@ -628,10 +628,10 @@ mod tests {
 			let (socket_path, _watch, _rpc_rx, model_tx) =
 				start_server("zc-router-test-uds-scoped.sock", Arc::new(PathStubResolver)).await?;
 
-			let client_a = RouterClient::uds(&socket_path, ClientInfo::from_wspace_dir("/home/dev/zc-a")).await?;
-			let client_b = RouterClient::uds(&socket_path, ClientInfo::from_wspace_dir("/home/dev/zc-b")).await?;
+			let client_a = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-a")).await?;
+			let client_b = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-b")).await?;
 
-			let wspace_a = client_a.wspace_id().ok_or("missing wspace_a")?;
+			let space_a = client_a.space_id().ok_or("missing space_a")?;
 			let mut rx_a = client_a.take_model_change_rx().ok_or("missing rx_a")?;
 			let mut rx_b = client_b.take_model_change_rx().ok_or("missing rx_b")?;
 
@@ -641,18 +641,18 @@ mod tests {
 				Some(Id::default()),
 				RelIds {
 					run_id: None,
-					wspace_id: Some(wspace_a),
+					space_id: Some(space_a),
 				},
 			);
 			let msg = RouterMsg {
 				msg_id: MsgId::new(99),
-				wspace_id: wspace_a,
+				space_id: space_a,
 				data: RouterMsgData::ModelChange(event_data),
 			};
 			model_tx.send(msg).await?;
 
 			let recv_a = tokio::time::timeout(Duration::from_secs(1), rx_a.recv()).await??;
-			assert_eq!(recv_a.wspace_id, wspace_a);
+			assert_eq!(recv_a.space_id, space_a);
 
 			let recv_b = tokio::time::timeout(Duration::from_millis(50), rx_b.recv()).await;
 			assert!(recv_b.is_err());

@@ -1,5 +1,5 @@
 use crate::config::{Config, ConfigInner, Error, Result};
-use crate::model::{Id, ModelManager, WksBmc};
+use crate::model::{Id, ModelManager, SpaceBmc};
 use arc_swap::ArcSwap;
 use simple_fs::SPath;
 use std::fs;
@@ -55,36 +55,36 @@ impl ConfigManager {
 		Config::from(inner)
 	}
 
-	pub async fn resolve_for_wspace(&self, mm: &ModelManager, wspace_id: Option<Id>) -> Result<Config> {
-		let Some(wspace_id) = wspace_id else {
+	pub async fn resolve_for_space(&self, mm: &ModelManager, space_id: Option<Id>) -> Result<Config> {
+		let Some(space_id) = space_id else {
 			self.refresh_if_modified()?;
 			return Ok(self.get_config());
 		};
 
-		if wspace_id == Id::default() {
+		if space_id == Id::default() {
 			self.refresh_if_modified()?;
 			return Ok(self.get_config());
 		}
 
-		let wspace = match WksBmc::get(mm, wspace_id).await {
-			Ok(wspace) => wspace,
+		let space = match SpaceBmc::get(mm, space_id).await {
+			Ok(space) => space,
 			Err(_) => {
-				tracing::warn!("->> unknown wspace_id '{wspace_id}', falling back to base config");
+				tracing::warn!("->> unknown space_id '{space_id}', falling back to base config");
 				self.refresh_if_modified()?;
 				return Ok(self.get_config());
 			}
 		};
 
-		let wspace_dir = SPath::from(wspace.dir);
-		self.resolve_for_wspace_dir(wspace_id, &wspace_dir)
+		let space_dir = SPath::from(space.dir);
+		self.resolve_for_space_dir(space_id, &space_dir)
 	}
 
 	/// Resolves the effective configuration for a workspace directory, layering
 	/// the base configs and the workspace config fresh from disk on every call.
-	pub fn resolve_for_wspace_dir(&self, wspace_id: Id, wspace_dir: &SPath) -> Result<Config> {
-		tracing::debug!("->> resolving fresh config for wspace_id {wspace_id}");
-		let wspace_config_path = wspace_dir.join(".zcoder").join("config.toml");
-		self.layer_wspace_config(&wspace_config_path)
+	pub fn resolve_for_space_dir(&self, space_id: Id, space_dir: &SPath) -> Result<Config> {
+		tracing::debug!("->> resolving fresh config for space_id {space_id}");
+		let space_config_path = space_dir.join(".zcoder").join("config.toml");
+		self.layer_space_config(&space_config_path)
 	}
 
 	pub fn refresh_if_modified(&self) -> Result<bool> {
@@ -151,10 +151,10 @@ impl ConfigManager {
 		})
 	}
 
-	fn layer_wspace_config(&self, wspace_config_path: &SPath) -> Result<Config> {
+	fn layer_space_config(&self, space_config_path: &SPath) -> Result<Config> {
 		let mut layers = base_layer_strs(&self.config_path, self.default_config_path.as_ref())?;
-		if wspace_config_path.exists() {
-			layers.push(fs::read_to_string(wspace_config_path)?);
+		if space_config_path.exists() {
+			layers.push(fs::read_to_string(space_config_path)?);
 		}
 		layer_strs_to_config(&layers)
 	}
@@ -319,7 +319,7 @@ sol = "gpt-5.6-sol"
 	}
 
 	#[tokio::test]
-	async fn test_config_manager_resolve_for_wspace() -> Result<()> {
+	async fn test_config_manager_resolve_for_space() -> Result<()> {
 		let mm = crate::model::get_model_manager()?;
 
 		let tmp_base_path =
@@ -339,36 +339,36 @@ my_alias = "base-target"
 		let manager = ConfigManager::from_file(&tmp_base_path)?;
 
 		// 1. Base-only config resolves
-		let base_resolved = manager.resolve_for_wspace(mm, None).await?;
+		let base_resolved = manager.resolve_for_space(mm, None).await?;
 		assert_eq!(base_resolved.get_model("my_alias")?, "base-target");
 
 		// 2. Workspace config overrides model alias
-		let tmp_wspace_dir =
-			SPath::from_std_path_buf(std::env::temp_dir())?.join(format!("zc_test_wspace_{}", uuid::Uuid::new_v4()));
-		let wspace_dot_dir = tmp_wspace_dir.join(".zcoder");
-		simple_fs::ensure_dir(&wspace_dot_dir)?;
-		let wspace_toml = r#"
+		let tmp_space_dir =
+			SPath::from_std_path_buf(std::env::temp_dir())?.join(format!("zc_test_space_{}", uuid::Uuid::new_v4()));
+		let space_dot_dir = tmp_space_dir.join(".zcoder");
+		simple_fs::ensure_dir(&space_dot_dir)?;
+		let space_toml = r#"
 [model_aliases]
-my_alias = "wspace-override-target"
+my_alias = "space-override-target"
 "#;
-		fs::write(wspace_dot_dir.join("config.toml"), wspace_toml)?;
-		let wspace_id = WksBmc::get_or_create_by_dir(mm, tmp_wspace_dir.as_str(), None).await?;
+		fs::write(space_dot_dir.join("config.toml"), space_toml)?;
+		let space_id = SpaceBmc::get_or_create_by_dir(mm, tmp_space_dir.as_str(), None).await?;
 
-		let wspace_resolved = manager.resolve_for_wspace(mm, Some(wspace_id)).await?;
-		assert_eq!(wspace_resolved.get_model("my_alias")?, "wspace-override-target");
-		assert_eq!(wspace_resolved.get_model("lite")?, "base-lite");
+		let space_resolved = manager.resolve_for_space(mm, Some(space_id)).await?;
+		assert_eq!(space_resolved.get_model("my_alias")?, "space-override-target");
+		assert_eq!(space_resolved.get_model("lite")?, "base-lite");
 
 		// Verify cache hit
-		let wspace_resolved_cached = manager.resolve_for_wspace(mm, Some(wspace_id)).await?;
-		assert_eq!(wspace_resolved_cached.get_model("my_alias")?, "wspace-override-target");
+		let space_resolved_cached = manager.resolve_for_space(mm, Some(space_id)).await?;
+		assert_eq!(space_resolved_cached.get_model("my_alias")?, "space-override-target");
 
-		// 3. Unknown wspace_id falls back to base config with a warning
+		// 3. Unknown space_id falls back to base config with a warning
 		let unknown_id = Id::try_from("11111111-2222-3333-4444-555555555555".to_string())?;
-		let fallback_resolved = manager.resolve_for_wspace(mm, Some(unknown_id)).await?;
+		let fallback_resolved = manager.resolve_for_space(mm, Some(unknown_id)).await?;
 		assert_eq!(fallback_resolved.get_model("my_alias")?, "base-target");
 
 		let _ = fs::remove_file(&tmp_base_path);
-		let _ = fs::remove_dir_all(&tmp_wspace_dir);
+		let _ = fs::remove_dir_all(&tmp_space_dir);
 		Ok(())
 	}
 
@@ -409,21 +409,21 @@ flash = "user-flash"
 		assert_eq!(base_config.get_model("$small")?, "gemini-3.5-flash-lite");
 
 		// -- Exec & Check workspace layer on top of base layers
-		let wspace_dir = tmp_root.join("wspace");
-		let zcoder_dir = wspace_dir.join(".zcoder");
+		let space_dir = tmp_root.join("space");
+		let zcoder_dir = space_dir.join(".zcoder");
 		fs::create_dir_all(&zcoder_dir)?;
-		let wspace_toml = r#"
+		let space_toml = r#"
 [model_aliases]
-flash = "wspace-flash"
+flash = "space-flash"
 "#;
-		fs::write(zcoder_dir.join("config.toml"), wspace_toml)?;
+		fs::write(zcoder_dir.join("config.toml"), space_toml)?;
 
-		let wspace_config = manager.resolve_for_wspace_dir(Id::default(), &wspace_dir)?;
+		let space_config = manager.resolve_for_space_dir(Id::default(), &space_dir)?;
 
 		// -- Check
-		assert_eq!(wspace_config.get_model("flash")?, "wspace-flash");
-		assert_eq!(wspace_config.get_model("lite")?, "gemini-3.5-flash-lite");
-		assert_eq!(wspace_config.get_model("$small-high")?, "gemini-3.5-flash-lite-high");
+		assert_eq!(space_config.get_model("flash")?, "space-flash");
+		assert_eq!(space_config.get_model("lite")?, "gemini-3.5-flash-lite");
+		assert_eq!(space_config.get_model("$small-high")?, "gemini-3.5-flash-lite-high");
 
 		// -- Cleanup
 		let _ = fs::remove_dir_all(&tmp_root);
@@ -432,7 +432,7 @@ flash = "wspace-flash"
 	}
 
 	#[test]
-	fn test_config_manager_resolve_for_wspace_dir_fresh_picks_up_edits() -> Result<()> {
+	fn test_config_manager_resolve_for_space_dir_fresh_picks_up_edits() -> Result<()> {
 		// -- Setup & Fixtures
 		let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
 		let tmp_root = SPath::from_std_path_buf(std::env::temp_dir())?.join(format!("zc_test_fresh_pickup_{nanos}"));
@@ -448,30 +448,30 @@ flash = "default-flash"
 
 		let manager = ConfigManager::from_zbase_dir(&zbase_dir)?;
 
-		let wspace_dir = tmp_root.join("wspace");
-		let zcoder_dir = wspace_dir.join(".zcoder");
+		let space_dir = tmp_root.join("space");
+		let zcoder_dir = space_dir.join(".zcoder");
 		fs::create_dir_all(&zcoder_dir)?;
-		let wspace_toml = r#"
+		let space_toml = r#"
 [model_aliases]
-flash = "wspace-flash"
+flash = "space-flash"
 "#;
-		fs::write(zcoder_dir.join("config.toml"), wspace_toml)?;
+		fs::write(zcoder_dir.join("config.toml"), space_toml)?;
 
 		// -- Exec & Check the workspace layer wins
-		let config_first = manager.resolve_for_wspace_dir(Id::default(), &wspace_dir)?;
-		assert_eq!(config_first.get_model("flash")?, "wspace-flash");
+		let config_first = manager.resolve_for_space_dir(Id::default(), &space_dir)?;
+		assert_eq!(config_first.get_model("flash")?, "space-flash");
 
 		// -- Edit the user layer on disk without any refresh call and resolve again
 		fs::write(
 			zbase_dir.join("config-user.toml"),
 			"[model_aliases]\nflash = \"user-flash\"\n",
 		)?;
-		let config_second = manager.resolve_for_wspace_dir(Id::default(), &wspace_dir)?;
-		assert_eq!(config_second.get_model("flash")?, "wspace-flash");
+		let config_second = manager.resolve_for_space_dir(Id::default(), &space_dir)?;
+		assert_eq!(config_second.get_model("flash")?, "space-flash");
 
 		// -- Remove the workspace layer so the fresh user layer wins
 		fs::remove_file(zcoder_dir.join("config.toml"))?;
-		let config_third = manager.resolve_for_wspace_dir(Id::default(), &wspace_dir)?;
+		let config_third = manager.resolve_for_space_dir(Id::default(), &space_dir)?;
 		assert_eq!(config_third.get_model("flash")?, "user-flash");
 
 		// -- Cleanup

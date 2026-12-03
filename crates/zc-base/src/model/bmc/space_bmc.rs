@@ -1,42 +1,42 @@
 use crate::model::support::{self, DbBmc};
-use crate::model::{EntityType, Id, ListWksOptions, ModelManager, Result, Wks, WksForCreate};
+use crate::model::{EntityType, Id, ListSpaceOptions, ModelManager, Result, Space, SpaceForCreate};
 use modql::field::{Fields, HasSqliteFields};
 use std::path::Path;
 
 // region:    --- Bmc
 
-pub struct WksBmc;
+pub struct SpaceBmc;
 
-impl DbBmc for WksBmc {
-	const TABLE: &'static str = "wspace";
-	const ENTITY_TYPE: EntityType = EntityType::Wks;
+impl DbBmc for SpaceBmc {
+	const TABLE: &'static str = "space";
+	const ENTITY_TYPE: EntityType = EntityType::Space;
 }
 
 /// Basic CRUD
-impl WksBmc {
+impl SpaceBmc {
 	#[allow(unused)]
-	pub async fn create(mm: &ModelManager, wspace_c: WksForCreate) -> Result<Id> {
-		let fields = wspace_c.sqlite_not_none_fields();
+	pub async fn create(mm: &ModelManager, space_c: SpaceForCreate) -> Result<Id> {
+		let fields = space_c.sqlite_not_none_fields();
 		support::create::<Self>(mm, fields).await
 	}
 
-	pub async fn get(mm: &ModelManager, id: Id) -> Result<Wks> {
+	pub async fn get(mm: &ModelManager, id: Id) -> Result<Space> {
 		support::get::<Self, _>(mm, id).await
 	}
 
 	#[allow(unused)]
-	pub async fn list(mm: &ModelManager, list_options: Option<ListWksOptions>) -> Result<Vec<Wks>> {
+	pub async fn list(mm: &ModelManager, list_options: Option<ListSpaceOptions>) -> Result<Vec<Space>> {
 		support::list::<Self, _>(mm, list_options, None).await
 	}
 
 	/// Returns the workspace row for the given directory, if any.
-	pub async fn get_by_dir(mm: &ModelManager, dir: impl Into<String>) -> Result<Option<Wks>> {
+	pub async fn get_by_dir(mm: &ModelManager, dir: impl Into<String>) -> Result<Option<Space>> {
 		let dir = normalize_dir(dir.into())?;
-		let filter_fields = WksDirFilter { dir: Some(dir) }.sqlite_not_none_fields();
-		support::first::<Self, Wks>(mm, None, Some(filter_fields)).await
+		let filter_fields = SpaceDirFilter { dir: Some(dir) }.sqlite_not_none_fields();
+		support::first::<Self, Space>(mm, None, Some(filter_fields)).await
 	}
 
-	/// Resolves a workspace directory to its `wspace_id`, creating the row when missing.
+	/// Resolves a workspace directory to its `space_id`, creating the row when missing.
 	///
 	/// The directory is normalized to an absolute path first, so two clients
 	/// spelling the same workspace differently resolve to one row.
@@ -44,13 +44,13 @@ impl WksBmc {
 		let dir = normalize_dir(dir.into())?;
 
 		// -- Fast path: the directory is already known
-		if let Some(wspace) = Self::get_by_dir(mm, &dir).await? {
-			return Ok(wspace.id);
+		if let Some(space) = Self::get_by_dir(mm, &dir).await? {
+			return Ok(space.id);
 		}
 
 		// -- Insert only when still missing, so two clients racing on the same dir cannot both insert
-		let not_exists_fields = WksDirFilter { dir: Some(dir.clone()) }.sqlite_not_none_fields();
-		let fields = WksForCreate {
+		let not_exists_fields = SpaceDirFilter { dir: Some(dir.clone()) }.sqlite_not_none_fields();
+		let fields = SpaceForCreate {
 			dir: dir.clone(),
 			label,
 		}
@@ -60,10 +60,10 @@ impl WksBmc {
 		}
 
 		// -- The row appeared between the check and the insert, so read it back
-		let wspace = Self::get_by_dir(mm, &dir)
+		let space = Self::get_by_dir(mm, &dir)
 			.await?
-			.ok_or_else(|| format!("Cannot resolve wspace for dir: {dir}"))?;
-		Ok(wspace.id)
+			.ok_or_else(|| format!("Cannot resolve space for dir: {dir}"))?;
+		Ok(space.id)
 	}
 }
 
@@ -89,7 +89,7 @@ fn normalize_dir(dir: String) -> Result<String> {
 /// Directory-only projection used to build the lookup filter and the
 /// not-exists clause, so the label never participates in the identity lookup.
 #[derive(Debug, Clone, Fields)]
-struct WksDirFilter {
+struct SpaceDirFilter {
 	dir: Option<String>,
 }
 
@@ -105,13 +105,13 @@ mod tests {
 	use crate::model::get_model_manager;
 
 	#[tokio::test]
-	async fn test_model_wspace_bmc_get_or_create_same_dir_same_id() -> Result<()> {
+	async fn test_model_space_bmc_get_or_create_same_dir_same_id() -> Result<()> {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
 
 		// -- Exec
-		let id_first = WksBmc::get_or_create_by_dir(mm, "/tmp/zc-test-wspace-same-dir", None).await?;
-		let id_second = WksBmc::get_or_create_by_dir(mm, "/tmp/zc-test-wspace-same-dir", None).await?;
+		let id_first = SpaceBmc::get_or_create_by_dir(mm, "/tmp/zc-test-space-same-dir", None).await?;
+		let id_second = SpaceBmc::get_or_create_by_dir(mm, "/tmp/zc-test-space-same-dir", None).await?;
 
 		// -- Check
 		assert_eq!(id_first, id_second);
@@ -120,13 +120,13 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn test_model_wspace_bmc_get_or_create_diff_dir_diff_id() -> Result<()> {
+	async fn test_model_space_bmc_get_or_create_diff_dir_diff_id() -> Result<()> {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
 
 		// -- Exec
-		let id_a = WksBmc::get_or_create_by_dir(mm, "/tmp/zc-test-wspace-dir-a", None).await?;
-		let id_b = WksBmc::get_or_create_by_dir(mm, "/tmp/zc-test-wspace-dir-b", None).await?;
+		let id_a = SpaceBmc::get_or_create_by_dir(mm, "/tmp/zc-test-space-dir-a", None).await?;
+		let id_b = SpaceBmc::get_or_create_by_dir(mm, "/tmp/zc-test-space-dir-b", None).await?;
 
 		// -- Check
 		assert_ne!(id_a, id_b);
@@ -135,17 +135,17 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn test_model_wspace_bmc_get_or_create_keeps_label() -> Result<()> {
+	async fn test_model_space_bmc_get_or_create_keeps_label() -> Result<()> {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
 
 		// -- Exec
-		let id = WksBmc::get_or_create_by_dir(mm, "/tmp/zc-test-wspace-label", Some("dev/zcoder".to_string())).await?;
+		let id = SpaceBmc::get_or_create_by_dir(mm, "/tmp/zc-test-space-label", Some("dev/zcoder".to_string())).await?;
 
 		// -- Check
-		let wspace = WksBmc::get(mm, id).await?;
-		assert_eq!(wspace.id, id);
-		assert_eq!(wspace.label.as_deref(), Some("dev/zcoder"));
+		let space = SpaceBmc::get(mm, id).await?;
+		assert_eq!(space.id, id);
+		assert_eq!(space.label.as_deref(), Some("dev/zcoder"));
 
 		Ok(())
 	}

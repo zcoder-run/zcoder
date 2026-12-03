@@ -5,11 +5,11 @@ use serde::{Deserialize, Serialize};
 pub enum EntityType {
 	Run,
 	Aixc,
-	Wks,
+	Space,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RelIds {
 	pub run_id: Option<Id>,
-	pub wspace_id: Option<Id>,
+	pub space_id: Option<Id>,
 }

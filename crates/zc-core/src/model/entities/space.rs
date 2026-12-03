@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 // region:    --- Types
 
 #[derive(Debug, Clone, Fields, SqliteFromRow, Serialize, Deserialize)]
-pub struct Wks {
+pub struct Space {
 	pub id: Id,
 
 	pub ctime: EpochUs,
@@ -18,12 +18,12 @@ pub struct Wks {
 }
 
 #[derive(Debug, Clone, Fields, SqliteFromRow, Serialize, Deserialize)]
-pub struct WksForCreate {
+pub struct SpaceForCreate {
 	pub dir: String,
 	pub label: Option<String>,
 }
 
 /// List options for querying workspaces.
-pub type ListWksOptions = ListOptions;
+pub type ListSpaceOptions = ListOptions;
 
 // endregion: --- Types

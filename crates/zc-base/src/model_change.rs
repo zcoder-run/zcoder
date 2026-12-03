@@ -7,9 +7,9 @@ pub async fn run_model_change_loop(model_change_tx: ModelChangeTx) {
 	let mut model_rx = get_model_bus().subscribe();
 
 	while let Ok(event) = model_rx.recv().await {
-		let wspace_id = event.rel_ids.wspace_id.unwrap_or_default();
+		let space_id = event.rel_ids.space_id.unwrap_or_default();
 		let mut msg = RouterMsg::new(RouterMsgData::ModelChange(event));
-		msg.wspace_id = wspace_id;
+		msg.space_id = space_id;
 		if model_change_tx.send(msg).await.is_err() {
 			break;
 		}

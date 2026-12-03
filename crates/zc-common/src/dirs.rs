@@ -38,7 +38,7 @@ pub fn zbase_log_file() -> Result<SPath> {
 }
 
 /// Walks up from `from` and returns the first directory that contains a `.zcoder/` marker.
-pub fn find_wspace_dir(from: &SPath) -> Option<SPath> {
+pub fn find_space_dir(from: &SPath) -> Option<SPath> {
 	let mut current = Some(from.clone());
 	while let Some(dir) = current {
 		if dir.join(WKS_MARKER_DIR_NAME).is_dir() {
@@ -49,9 +49,9 @@ pub fn find_wspace_dir(from: &SPath) -> Option<SPath> {
 	None
 }
 
-/// Returns the workspace log file, `<wspace_dir>/.zcoder/debug-log/log.txt`.
-pub fn wspace_log_file(wspace_dir: &SPath) -> SPath {
-	wspace_dir
+/// Returns the workspace log file, `<space_dir>/.zcoder/debug-log/log.txt`.
+pub fn space_log_file(space_dir: &SPath) -> SPath {
+	space_dir
 		.join(WKS_MARKER_DIR_NAME)
 		.join(DEBUG_LOG_DIR_NAME)
 		.join(DEBUG_LOG_FILE_NAME)
@@ -94,17 +94,17 @@ mod tests {
 	}
 
 	#[test]
-	fn test_dirs_find_wspace_dir_found() -> Result<()> {
+	fn test_dirs_find_space_dir_found() -> Result<()> {
 		// -- Setup & Fixtures
 		let root = new_test_root("found")?;
-		let wspace_dir = root.join("proj");
-		fs::create_dir_all(wspace_dir.join(WKS_MARKER_DIR_NAME))?;
+		let space_dir = root.join("proj");
+		fs::create_dir_all(space_dir.join(WKS_MARKER_DIR_NAME))?;
 
 		// -- Exec
-		let found = find_wspace_dir(&wspace_dir);
+		let found = find_space_dir(&space_dir);
 
 		// -- Check
-		assert_eq!(found, Some(wspace_dir.clone()));
+		assert_eq!(found, Some(space_dir.clone()));
 
 		// -- Cleanup
 		fs::remove_dir_all(&root)?;
@@ -113,14 +113,14 @@ mod tests {
 	}
 
 	#[test]
-	fn test_dirs_find_wspace_dir_not_found() -> Result<()> {
+	fn test_dirs_find_space_dir_not_found() -> Result<()> {
 		// -- Setup & Fixtures
 		let root = new_test_root("not-found")?;
 		let nested = root.join("plain").join("nested");
 		fs::create_dir_all(&nested)?;
 
 		// -- Exec
-		let found = find_wspace_dir(&nested);
+		let found = find_space_dir(&nested);
 
 		// -- Check
 		assert_eq!(found, None);
@@ -132,19 +132,19 @@ mod tests {
 	}
 
 	#[test]
-	fn test_dirs_find_wspace_dir_nested_start() -> Result<()> {
+	fn test_dirs_find_space_dir_nested_start() -> Result<()> {
 		// -- Setup & Fixtures
 		let root = new_test_root("nested")?;
-		let wspace_dir = root.join("proj");
-		fs::create_dir_all(wspace_dir.join(WKS_MARKER_DIR_NAME))?;
-		let nested_start = wspace_dir.join("src").join("deep");
+		let space_dir = root.join("proj");
+		fs::create_dir_all(space_dir.join(WKS_MARKER_DIR_NAME))?;
+		let nested_start = space_dir.join("src").join("deep");
 		fs::create_dir_all(&nested_start)?;
 
 		// -- Exec
-		let found = find_wspace_dir(&nested_start);
+		let found = find_space_dir(&nested_start);
 
 		// -- Check
-		assert_eq!(found, Some(wspace_dir.clone()));
+		assert_eq!(found, Some(space_dir.clone()));
 
 		// -- Cleanup
 		fs::remove_dir_all(&root)?;
@@ -153,12 +153,12 @@ mod tests {
 	}
 
 	#[test]
-	fn test_dirs_wspace_log_file() -> Result<()> {
+	fn test_dirs_space_log_file() -> Result<()> {
 		// -- Setup & Fixtures
-		let wspace_dir = SPath::from("/home/dev/proj");
+		let space_dir = SPath::from("/home/dev/proj");
 
 		// -- Exec
-		let log_file = wspace_log_file(&wspace_dir);
+		let log_file = space_log_file(&space_dir);
 
 		// -- Check
 		assert_eq!(log_file.as_str(), "/home/dev/proj/.zcoder/debug-log/log.txt");

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExecReq {
-	pub wspace_id: Id,
+	pub space_id: Id,
 	pub cmd: ExecCmd,
 }
 

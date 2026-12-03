@@ -3,11 +3,11 @@
 mod air;
 mod common;
 mod run;
-mod wspace;
+mod space;
 
 pub use air::*;
 pub use common::*;
 pub use run::*;
-pub use wspace::*;
+pub use space::*;
 
 // endregion: --- Modules
