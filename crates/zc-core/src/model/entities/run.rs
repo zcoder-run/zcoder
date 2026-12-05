@@ -8,12 +8,15 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Fields, SqliteFromRow, Serialize, Deserialize)]
 pub struct Run {
+	// -- Keys
 	pub id: Id,
 	pub space_id: Option<Id>,
 
+	// -- Timestamps
 	pub ctime: EpochUs,
 	pub mtime: EpochUs,
 
+	// -- Props
 	pub prompt: Option<String>,
 	pub answer: Option<String>,
 	pub error: Option<String>,
