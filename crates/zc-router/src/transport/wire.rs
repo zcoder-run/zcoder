@@ -99,7 +99,7 @@ where
 {
 	/// Serializes `value` with postcard and writes it as one length-delimited frame.
 	pub(crate) async fn write_frame(&mut self, value: &T) -> Result<()> {
-		let payload = postcard::to_stdvec(value)?;
+		let payload = postcard::to_vec(value)?;
 		if payload.len() > MAX_FRAME_LEN as usize {
 			return Err(Error::FrameTooLarge {
 				len: payload.len(),
@@ -211,7 +211,7 @@ mod tests {
 	async fn test_transport_wire_little_endian_prefix() -> Result<()> {
 		// -- Setup & Fixtures
 		let value = 42u8;
-		let payload = postcard::to_stdvec(&value)?;
+		let payload = postcard::to_vec(&value).map_err(Error::from)?;
 		let (writer_io, reader_io) = tokio::io::duplex(64);
 		let mut writer = WireWriter::<_, u8>::new(writer_io);
 		let mut reader = reader_io;

@@ -1,6 +1,9 @@
+use core::convert::Infallible;
 use derive_more::{Display, From};
 
 pub type Result<T> = core::result::Result<T, Error>;
+pub type PostcardSerError = postcard::SerializerError<Infallible, Infallible>;
+pub type PostcardDeError = postcard::DeserializerError<postcard::UnexpectedEnd, Infallible>;
 
 #[derive(Debug, Display, From)]
 #[display("{self:?}")]
@@ -16,7 +19,10 @@ pub enum Error {
 
 	/// A frame that could not be serialized or deserialized with postcard.
 	#[from]
-	Postcard(postcard::Error),
+	PostcardSer(PostcardSerError),
+
+	#[from]
+	PostcardDe(PostcardDeError),
 
 	/// A frame whose payload length exceeds the accepted maximum.
 	#[from(ignore)]

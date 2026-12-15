@@ -37,7 +37,7 @@ simple-fs = { workspace = true }
 # -- Others
 derive_more = { workspace = true }
 serde = { workspace = true }
-postcard = { workspace = true, features = ["use-std"] }
+postcard = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
