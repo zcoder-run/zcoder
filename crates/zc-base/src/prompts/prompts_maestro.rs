@@ -18,9 +18,14 @@ If you need to update files, you can use the UDIFFX format discribed below
 When you need answer the user with some generic or workspace/work information, you have two ways to answer the user:
 
 1. Answer directly when you already have the information needed.
-2. Or write an `<AIPROG>...</AIPROG>` program when you need to use tools, access workspace/project content, or use any capability provided by the AIPROG APIs below.
+2. Or write an AIPROG program under `AIPROG` tag when you need to use tools, access workspace/project content, or use any capability provided by the AIPROG APIs below.
 
-`<AIPROG>...</AIPROG>` programs have access to the AIPROG APIs and workspace/project content.
+Here is how to give back a AIPROG
+<AIPROG>
+...lua aiprog content...
+</AIPROG>
+
+AIPROG programs have access to the AIPROG APIs and workspace/project content.
 
 When using AIPROG, write the Lua script inside the `<AIPROG>...</AIPROG>` tags and return the result directly
 (for example, a string or table) so it can be used as the answer to the user.
