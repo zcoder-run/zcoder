@@ -22,15 +22,16 @@ const RUN_TABLE: (&str, &str) = (
 	"run",
 	"
 CREATE TABLE IF NOT EXISTS run (
+
 		id          BLOB PRIMARY KEY,
-		space_id      BLOB,
+		space_id    BLOB,
 
 		prompt      TEXT,
 		answer      TEXT,
 		error       TEXT,
 
-		ctime  INTEGER NOT NULL,
-		mtime  INTEGER NOT NULL,
+		ctime       INTEGER NOT NULL,
+		mtime       INTEGER NOT NULL,
 
 		end         INTEGER,
 		end_state   TEXT,
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS run (
 		model       TEXT,
 		total_cost  REAL,
 		air_idx_seq INTEGER NOT NULL DEFAULT 0
+
 ) STRICT, WITHOUT ROWID",
 );
 
@@ -45,39 +47,41 @@ const AIR_TABLE: (&str, &str) = (
 	"aixc",
 	"
 CREATE TABLE IF NOT EXISTS aixc (
-		id          BLOB PRIMARY KEY,
-		run_id      BLOB NOT NULL,
-		space_id      BLOB,
-		idx         INTEGER NOT NULL,
-		label       TEXT,
-		ctime       INTEGER NOT NULL,
-		mtime       INTEGER NOT NULL,
 
-		start       INTEGER,
-		ai_start    INTEGER,
-		ai_end      INTEGER,
-		end         INTEGER,
+		id                BLOB PRIMARY KEY,
+		run_id            BLOB NOT NULL,
+		space_id          BLOB,
+		idx               INTEGER NOT NULL,
+		label             TEXT,
+		ctime             INTEGER NOT NULL,
+		mtime             INTEGER NOT NULL,
+
+		start             INTEGER,
+		ai_start          INTEGER,
+		ai_end            INTEGER,
+		end               INTEGER,
 
 		-- Model
-		model_ov    TEXT,
-		model_upstream TEXT,
+		model_ov          TEXT,
+		model_upstream    TEXT,
 
-		-- Prompt / Answer
-		prompt_json TEXT,
+		-- Prompt
+		prompt_json       TEXT,
 
 		-- Response States
-		answer_json TEXT,
-		error       TEXT,
-		end_state   TEXT,
+		answer_json       TEXT,
+		error             TEXT,
+		end_state         TEXT,
 
 		-- Usage
-		usage_json  TEXT,
-		token_in    INTEGER,
-		token_out   INTEGER,
-		token_reason INTEGER,
-		token_cache_hit INTEGER,
+		usage_json        TEXT,
+		token_in          INTEGER,
+		token_out         INTEGER,
+		token_reason      INTEGER,
+		token_cache_hit   INTEGER,
 		token_cache_write INTEGER,
-		cost        REAL
+		cost              REAL
+
 ) STRICT, WITHOUT ROWID",
 );
 
@@ -85,11 +89,13 @@ const SPACE_TABLE: (&str, &str) = (
 	"space",
 	"
 CREATE TABLE IF NOT EXISTS space (
+
 		id     BLOB PRIMARY KEY,
 		dir    TEXT NOT NULL UNIQUE,
 		label  TEXT,
 		ctime  INTEGER NOT NULL,
 		mtime  INTEGER NOT NULL
+
 ) STRICT, WITHOUT ROWID",
 );
 
