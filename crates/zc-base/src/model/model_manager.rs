@@ -40,7 +40,7 @@ FROM pragma_page_count(), pragma_page_size();
 }
 
 impl ModelManager {
-	fn new() -> Result<Self> {
+	pub(super) fn new() -> Result<Self> {
 		let db = Db::new()?;
 		Ok(Self { db })
 	}

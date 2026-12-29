@@ -26,9 +26,9 @@ CREATE TABLE IF NOT EXISTS run (
 		id          BLOB PRIMARY KEY,
 		space_id    BLOB,
 
-		prompt      TEXT,
-		answer      TEXT,
-		error       TEXT,
+		prompt_uc_id BLOB REFERENCES ucontent(id),
+		answer_uc_id BLOB REFERENCES ucontent(id),
+		error_uc_id  BLOB REFERENCES ucontent(id),
 
 		ctime       INTEGER NOT NULL,
 		mtime       INTEGER NOT NULL,
@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS ucontent (
 ) STRICT, WITHOUT ROWID",
 );
 
-const ALL_MAIN_TABLES: &[(&str, &str)] = &[RUN_TABLE, AIR_TABLE, SPACE_TABLE, UCONTENT_TABLE];
+const ALL_MAIN_TABLES: &[(&str, &str)] = &[UCONTENT_TABLE, RUN_TABLE, AIR_TABLE, SPACE_TABLE];
 
 // endregion: --- Main Tables
 

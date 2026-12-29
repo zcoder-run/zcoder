@@ -1,6 +1,7 @@
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 use super::*;
+use crate::model::support;
 use crate::model::{EntityAction, RelIds, Ucontent, get_model_bus, get_model_manager};
 use tokio::sync::broadcast::error::TryRecvError;
 use zc_common::hash::b3_hash_string;
@@ -116,6 +117,45 @@ async fn test_model_ucontent_bmc_get_or_create_for_text_hit_does_not_write_or_pu
 	let event = matching_events.first().ok_or("Should have a creation event")?;
 	assert_eq!(event.action, EntityAction::Created);
 	assert_eq!(event.rel_ids, RelIds::default());
+
+	Ok(())
+}
+
+#[tokio::test]
+async fn test_model_ucontent_bmc_get_or_create_for_text_in_tx_rolls_back_without_event() -> Result<()> {
+	// -- Setup & Fixtures
+	let mm = get_model_manager()?;
+	let content = "ucontent rollback fixture";
+	let rollback_reason = "Force rollback after payload insertion";
+	let mut events = get_model_bus().subscribe();
+	let mut inserted_id = None;
+
+	// -- Exec
+	let result: crate::model::Result<()> = mm
+		.db()
+		.exec_in_tx(|tx| {
+			let (id, inserted) = UcontentBmc::get_or_create_for_text_in_tx(tx, content, false)?;
+			assert!(inserted);
+			let stored: String = tx.exec_returning_as("SELECT content FROM ucontent WHERE id = ?", [id])?;
+			assert_eq!(stored, content);
+			inserted_id = Some(id);
+			Err(rollback_reason.into())
+		})
+		.await;
+
+	// -- Check
+	assert!(matches!(result, Err(crate::model::Error::Custom(reason)) if reason == rollback_reason));
+	let id = inserted_id.ok_or("Should have inserted a payload inside the transaction")?;
+	let count = mm.db().exec_returning_num("SELECT COUNT(*) FROM ucontent WHERE id = ?", [id]).await?;
+	assert_eq!(count, 0);
+
+	loop {
+		match events.try_recv() {
+			Ok(event) => assert!(!(event.entity == EntityType::Ucontent && event.id == Some(id))),
+			Err(TryRecvError::Empty) => break,
+			Err(err) => return Err(err.into()),
+		}
+	}
 
 	Ok(())
 }

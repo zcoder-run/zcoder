@@ -1,7 +1,14 @@
-use crate::model::support::{self, DbBmc};
-use crate::model::{AirBmc, EntityType, Id, ModelManager, RelIds, Result, Run, RunForCreate, RunForUpdate};
-use modql::field::HasSqliteFields;
+use super::UcontentBmc;
+use crate::model::db::DbTx;
+use crate::model::support::{DEFAULT_LIST_LIMIT, DbBmc};
+use crate::model::{
+	AirBmc, EntityAction, EntityType, Id, ModelChangeEvent, ModelManager, RelIds, Result, Run, RunForCreate,
+	RunForUpdate, get_model_bus,
+};
 use modql::filter::ListOptions;
+use rusqlite::params;
+use uuid::Uuid;
+use zc_common::time::now_micro;
 
 // region:    --- Bmc
 
@@ -15,33 +22,109 @@ impl DbBmc for RunBmc {
 /// Basic CRUD
 impl RunBmc {
 	pub async fn create(mm: &ModelManager, run_c: RunForCreate) -> Result<Id> {
-		let rel_ids = RelIds {
-			run_id: None,
-			space_id: run_c.space_id,
-		};
-		let fields = run_c.sqlite_not_none_fields();
-		support::create_with_rel_ids::<Self>(mm, fields, rel_ids).await
+		let id = Id::from(&Uuid::now_v7());
+		let space_id = run_c.space_id;
+		let created_payloads = mm
+			.db()
+			.exec_in_tx(|tx| {
+				let mut created_payloads = Vec::new();
+				let prompt_uc_id = resolve_payload(tx, run_c.prompt.as_deref(), &mut created_payloads)?;
+				let answer_uc_id = resolve_payload(tx, run_c.answer.as_deref(), &mut created_payloads)?;
+
+				tx.exec(
+					"INSERT INTO run (id, space_id, prompt_uc_id, answer_uc_id, ctime, mtime)
+					 VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+					params![id, space_id, prompt_uc_id, answer_uc_id, now_micro()],
+				)?;
+
+				Ok(created_payloads)
+			})
+			.await?;
+
+		publish_run_write(created_payloads, EntityAction::Created, id, space_id);
+		Ok(id)
 	}
 
 	#[allow(unused)]
 	pub async fn update(mm: &ModelManager, id: Id, run_u: RunForUpdate) -> Result<usize> {
-		let space_id = if let Some(space_id) = run_u.space_id {
-			Some(space_id)
-		} else {
-			RunBmc::get(mm, id).await.ok().and_then(|r| r.space_id)
+		let RunForUpdate {
+			space_id,
+			prompt,
+			answer,
+			error,
+			end,
+			end_state,
+			total_cost,
+		} = run_u;
+		if space_id.is_none()
+			&& prompt.is_none()
+			&& answer.is_none()
+			&& error.is_none()
+			&& end.is_none()
+			&& end_state.is_none()
+			&& total_cost.is_none()
+		{
+			return Ok(0);
+		}
+
+		let change = mm
+			.db()
+			.exec_in_tx(|tx| {
+				let exists: Option<i64> = tx.exec_returning_as_optional("SELECT 1 FROM run WHERE id = ?1", [id])?;
+				if exists.is_none() {
+					return Ok(None);
+				}
+
+				let mut created_payloads = Vec::new();
+				let prompt_uc_id = resolve_payload(tx, prompt.as_deref(), &mut created_payloads)?;
+				let answer_uc_id = resolve_payload(tx, answer.as_deref(), &mut created_payloads)?;
+				let error_uc_id = resolve_payload(tx, error.as_deref(), &mut created_payloads)?;
+
+				let space_id: Option<Id> = tx.exec_returning_as(
+					"UPDATE run SET
+						space_id = COALESCE(?2, space_id),
+						prompt_uc_id = COALESCE(?3, prompt_uc_id),
+						answer_uc_id = COALESCE(?4, answer_uc_id),
+						error_uc_id = COALESCE(?5, error_uc_id),
+						end = COALESCE(?6, end),
+						end_state = COALESCE(?7, end_state),
+						total_cost = COALESCE(?8, total_cost),
+						mtime = ?9
+					 WHERE id = ?1 RETURNING space_id",
+					params![id, space_id, prompt_uc_id, answer_uc_id, error_uc_id, end, end_state, total_cost, now_micro()],
+				)?;
+
+				Ok(Some((created_payloads, space_id)))
+			})
+			.await?;
+
+		let Some((created_payloads, space_id)) = change else {
+			return Ok(0);
 		};
-		let rel_ids = RelIds { run_id: None, space_id };
-		let fields = run_u.sqlite_not_none_fields();
-		support::update_with_rel_ids::<Self>(mm, id, fields, rel_ids).await
+		publish_run_write(created_payloads, EntityAction::Updated, id, space_id);
+		Ok(1)
 	}
 
 	#[allow(unused)]
 	pub async fn get(mm: &ModelManager, id: Id) -> Result<Run> {
-		support::get::<Self, _>(mm, id).await
+		let sql = format!("SELECT * FROM ({RUN_PROJECTION}) AS run WHERE id = ?1 LIMIT 1");
+		let run = mm
+			.db()
+			.fetch_first(&sql, [id])
+			.await?
+			.ok_or_else(|| format!("Cannot get entity '{}'", Self::TABLE))?;
+		Ok(run)
 	}
 
 	pub async fn list(mm: &ModelManager, list_options: Option<ListOptions>) -> Result<Vec<Run>> {
-		support::list::<Self, _>(mm, list_options, None).await
+		let list_options = list_options.unwrap_or_default();
+		let limit = list_options.limit.unwrap_or(DEFAULT_LIST_LIMIT);
+		let order_by = list_options
+			.order_bys
+			.map(|order_bys| order_bys.join_for_sql())
+			.unwrap_or_else(|| "id".to_string());
+		let sql = format!("SELECT * FROM ({RUN_PROJECTION}) AS run ORDER BY {order_by} LIMIT ?1");
+		mm.db().fetch_all(&sql, [limit]).await
 	}
 
 	pub async fn recompute_total_cost(mm: &ModelManager, run_id: Id) -> Result<f64> {
@@ -57,6 +140,48 @@ impl RunBmc {
 }
 
 // endregion: --- Bmc
+
+// region:    --- Support
+
+const RUN_PROJECTION: &str = "
+	SELECT r.id, r.space_id, r.ctime, r.mtime,
+	       p.content AS prompt, a.content AS answer, e.content AS error,
+	       r.end, r.end_state, r.total_cost, r.air_idx_seq
+	FROM run AS r
+	LEFT JOIN ucontent AS p ON p.id = r.prompt_uc_id
+	LEFT JOIN ucontent AS a ON a.id = r.answer_uc_id
+	LEFT JOIN ucontent AS e ON e.id = r.error_uc_id";
+
+fn resolve_payload(tx: &DbTx<'_>, text: Option<&str>, created_payloads: &mut Vec<Id>) -> Result<Option<Id>> {
+	let Some(text) = text else {
+		return Ok(None);
+	};
+	let (id, inserted) = UcontentBmc::get_or_create_for_text_in_tx(tx, text, false)?;
+	if inserted {
+		created_payloads.push(id);
+	}
+	Ok(Some(id))
+}
+
+fn publish_run_write(created_payloads: Vec<Id>, action: EntityAction, id: Id, space_id: Option<Id>) {
+	let bus = get_model_bus();
+	for payload_id in created_payloads {
+		bus.publish(ModelChangeEvent::new(
+			EntityType::Ucontent,
+			EntityAction::Created,
+			Some(payload_id),
+			RelIds::default(),
+		));
+	}
+	bus.publish(ModelChangeEvent::new(
+		RunBmc::ENTITY_TYPE,
+		action,
+		Some(id),
+		RelIds { run_id: None, space_id },
+	));
+}
+
+// endregion: --- Support
 
 // region:    --- Tests
 
@@ -201,5 +326,9 @@ mod tests {
 		Ok(())
 	}
 }
+
+#[cfg(test)]
+#[path = "run_bmc_payload_tests.rs"]
+mod payload_tests;
 
 // endregion: --- Tests

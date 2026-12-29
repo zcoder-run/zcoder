@@ -19,6 +19,7 @@ impl Db {
 	pub fn new() -> Result<Self> {
 		// let con = Connection::open(".mock-db.sqlite")?;
 		let con = Connection::open_in_memory()?;
+		con.pragma_update(None, "foreign_keys", true)?;
 		recreate_db(&con)?;
 		let con = Arc::new(Mutex::new(con));
 
