@@ -99,7 +99,22 @@ CREATE TABLE IF NOT EXISTS space (
 ) STRICT, WITHOUT ROWID",
 );
 
-const ALL_MAIN_TABLES: &[(&str, &str)] = &[RUN_TABLE, AIR_TABLE, SPACE_TABLE];
+const UCONTENT_TABLE: (&str, &str) = (
+	"ucontent",
+	"
+CREATE TABLE IF NOT EXISTS ucontent (
+
+		id      BLOB PRIMARY KEY,
+		hash    BLOB NOT NULL,
+		is_json INTEGER NOT NULL DEFAULT 0,
+		content TEXT,
+		ctime   INTEGER NOT NULL,
+		mtime   INTEGER NOT NULL
+
+) STRICT, WITHOUT ROWID",
+);
+
+const ALL_MAIN_TABLES: &[(&str, &str)] = &[RUN_TABLE, AIR_TABLE, SPACE_TABLE, UCONTENT_TABLE];
 
 // endregion: --- Main Tables
 
@@ -111,6 +126,8 @@ fn create_schema(con: &Connection) -> Result<()> {
 			con.execute(table_sql, ())?;
 		}
 	}
+
+	con.execute("CREATE INDEX IF NOT EXISTS idx_ucontent_hash ON ucontent (hash)", ())?;
 
 	Ok(())
 }

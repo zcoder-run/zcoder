@@ -16,6 +16,9 @@ crossfire = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 yaml_serde = { workspace = true }
+# -- Encoding
+blake3 = { workspace = true }
+bs58 = { workspace = true }
 # -- FS
 simple-fs = { workspace = true }
 # -- Time
