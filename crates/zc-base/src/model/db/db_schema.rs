@@ -76,15 +76,15 @@ CREATE TABLE IF NOT EXISTS aixc (
 		model_upstream    TEXT,
 
 		-- Prompt
-		prompt_json       TEXT,
+		prompt_uc_id      BLOB REFERENCES ucontent(id),
 
 		-- Response States
-		answer_json       TEXT,
-		error             TEXT,
+		answer_uc_id      BLOB REFERENCES ucontent(id),
+		error_uc_id       BLOB REFERENCES ucontent(id),
 		end_state         TEXT,
 
 		-- Usage
-		usage_json        TEXT,
+		usage_uc_id       BLOB REFERENCES ucontent(id),
 		token_in          INTEGER,
 		token_out         INTEGER,
 		token_reason      INTEGER,
