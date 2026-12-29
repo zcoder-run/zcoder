@@ -22,40 +22,50 @@ const RUN_TABLE: (&str, &str) = (
 	"run",
 	"
 CREATE TABLE IF NOT EXISTS run (
-
 		id          BLOB PRIMARY KEY,
-		space_id    BLOB,
 
-		prompt_uc_id BLOB REFERENCES ucontent(id),
-		answer_uc_id BLOB REFERENCES ucontent(id),
-		error_uc_id  BLOB REFERENCES ucontent(id),
-
+		-- timestamps
 		ctime       INTEGER NOT NULL,
 		mtime       INTEGER NOT NULL,
 
+		-- FKs
+		space_id    BLOB, -- can be null
+
+		-- Request
+		model       TEXT,
+		prompt_uc_id BLOB REFERENCES ucontent(id),
+		answer_uc_id BLOB REFERENCES ucontent(id),
+
+		-- Response
+		error_uc_id  BLOB REFERENCES ucontent(id),
 		end         INTEGER,
 		end_state   TEXT,
-
-		model       TEXT,
 		total_cost  REAL,
-		air_idx_seq INTEGER NOT NULL DEFAULT 0
 
+		-- AIXC table
+		aixc_idx_seq INTEGER NOT NULL DEFAULT 0
 ) STRICT, WITHOUT ROWID",
 );
 
-const AIR_TABLE: (&str, &str) = (
+const AIXC_TABLE: (&str, &str) = (
 	"aixc",
 	"
 CREATE TABLE IF NOT EXISTS aixc (
-
 		id                BLOB PRIMARY KEY,
-		run_id            BLOB NOT NULL,
-		space_id          BLOB,
-		idx               INTEGER NOT NULL,
-		label             TEXT,
+
+		-- timestamps
 		ctime             INTEGER NOT NULL,
 		mtime             INTEGER NOT NULL,
 
+		-- FKs
+		run_id            BLOB NOT NULL,
+		space_id          BLOB,
+
+		-- Metadata
+		idx               INTEGER NOT NULL,
+		label             TEXT,
+
+		-- Execution times
 		start             INTEGER,
 		ai_start          INTEGER,
 		ai_end            INTEGER,
@@ -81,7 +91,6 @@ CREATE TABLE IF NOT EXISTS aixc (
 		token_cache_hit   INTEGER,
 		token_cache_write INTEGER,
 		cost              REAL
-
 ) STRICT, WITHOUT ROWID",
 );
 
@@ -89,13 +98,15 @@ const SPACE_TABLE: (&str, &str) = (
 	"space",
 	"
 CREATE TABLE IF NOT EXISTS space (
-
 		id     BLOB PRIMARY KEY,
-		dir    TEXT NOT NULL UNIQUE,
-		label  TEXT,
-		ctime  INTEGER NOT NULL,
-		mtime  INTEGER NOT NULL
 
+		-- timestamps
+		ctime  INTEGER NOT NULL,
+		mtime  INTEGER NOT NULL,
+
+		-- Data
+		dir    TEXT NOT NULL UNIQUE,
+		label  TEXT
 ) STRICT, WITHOUT ROWID",
 );
 
@@ -103,18 +114,20 @@ const UCONTENT_TABLE: (&str, &str) = (
 	"ucontent",
 	"
 CREATE TABLE IF NOT EXISTS ucontent (
-
 		id      BLOB PRIMARY KEY,
+
+		-- timestamps
+		ctime   INTEGER NOT NULL,
+		mtime   INTEGER NOT NULL,
+
+		-- Content
 		hash    BLOB NOT NULL,
 		is_json INTEGER NOT NULL DEFAULT 0,
-		content TEXT,
-		ctime   INTEGER NOT NULL,
-		mtime   INTEGER NOT NULL
-
+		content TEXT
 ) STRICT, WITHOUT ROWID",
 );
 
-const ALL_MAIN_TABLES: &[(&str, &str)] = &[UCONTENT_TABLE, RUN_TABLE, AIR_TABLE, SPACE_TABLE];
+const ALL_MAIN_TABLES: &[(&str, &str)] = &[UCONTENT_TABLE, RUN_TABLE, AIXC_TABLE, SPACE_TABLE];
 
 // endregion: --- Main Tables
 

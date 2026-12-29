@@ -36,7 +36,7 @@ impl AirBmc {
 			.exec_in_tx(|tx_db| {
 				// Atomically increment air_idx_seq on the Run record
 				let sql =
-					"UPDATE run SET air_idx_seq = air_idx_seq + 1, mtime = ?2 WHERE id = ?1 RETURNING air_idx_seq";
+					"UPDATE run SET aixc_idx_seq = aixc_idx_seq + 1, mtime = ?2 WHERE id = ?1 RETURNING aixc_idx_seq";
 				let now = zc_common::time::now_micro();
 				let new_idx: i64 = tx_db.exec_returning_as(sql, (run_id, now))?;
 
@@ -165,7 +165,7 @@ mod tests {
 		assert_eq!(aixc.model_ov.as_deref(), Some("gpt-4"));
 
 		let run = RunBmc::get(mm, run_id).await?;
-		assert_eq!(run.air_idx_seq, 1);
+		assert_eq!(run.aixc_idx_seq, 1);
 
 		Ok(())
 	}
@@ -210,7 +210,7 @@ mod tests {
 		assert_eq!(a3.idx, 3);
 
 		let run = RunBmc::get(mm, run_id).await?;
-		assert_eq!(run.air_idx_seq, 3);
+		assert_eq!(run.aixc_idx_seq, 3);
 
 		Ok(())
 	}

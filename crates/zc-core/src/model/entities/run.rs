@@ -23,7 +23,9 @@ pub struct Run {
 	pub end: Option<EpochUs>,
 	pub end_state: Option<String>,
 	pub total_cost: Option<f64>,
-	pub air_idx_seq: i64,
+
+	#[serde(rename = "air_idx_seq")]
+	pub aixc_idx_seq: i64,
 }
 
 #[derive(Debug, Default, Clone, Fields, SqliteFromRow, Serialize, Deserialize)]

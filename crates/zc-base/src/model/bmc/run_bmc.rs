@@ -146,7 +146,7 @@ impl RunBmc {
 const RUN_PROJECTION: &str = "
 	SELECT r.id, r.space_id, r.ctime, r.mtime,
 	       p.content AS prompt, a.content AS answer, e.content AS error,
-	       r.end, r.end_state, r.total_cost, r.air_idx_seq
+	       r.end, r.end_state, r.total_cost, r.aixc_idx_seq
 	FROM run AS r
 	LEFT JOIN ucontent AS p ON p.id = r.prompt_uc_id
 	LEFT JOIN ucontent AS a ON a.id = r.answer_uc_id

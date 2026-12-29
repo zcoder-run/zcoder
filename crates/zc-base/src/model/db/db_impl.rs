@@ -1,5 +1,5 @@
 use crate::model::Result;
-use crate::model::db::db_setup::recreate_db;
+use crate::model::db::db_schema::recreate_db;
 use modql::SqliteFromRow;
 use rusqlite::types::FromSql;
 use rusqlite::{Connection, OptionalExtension, Params};
