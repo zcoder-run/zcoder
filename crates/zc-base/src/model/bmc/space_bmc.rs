@@ -160,6 +160,30 @@ mod tests {
 
 		Ok(())
 	}
+
+	#[tokio::test]
+	async fn test_model_space_bmc_list_id_order_with_offset() -> Result<()> {
+		// -- Setup & Fixtures
+		let mm = get_model_manager()?;
+		let dir = normalize_dir("/tmp/zc-test-space-list-offset".to_string())?;
+		let id = SpaceBmc::get_or_create_by_dir(mm, &dir, None).await?;
+		let filter = SpaceDirFilter { dir: Some(dir) };
+		let mut options = ListSpaceOptions::from_limit(1);
+		options.order_bys = Some("id".into());
+		let next_options = options.clone().with_offset(1);
+
+		// -- Exec
+		let first = support::list::<SpaceBmc, Space>(mm, Some(options), Some(filter.sqlite_not_none_fields())).await?;
+		let next =
+			support::list::<SpaceBmc, Space>(mm, Some(next_options), Some(filter.sqlite_not_none_fields())).await?;
+
+		// -- Check
+		assert_eq!(first.len(), 1);
+		assert_eq!(first[0].id, id);
+		assert!(next.is_empty());
+
+		Ok(())
+	}
 }
 
 // endregion: --- Tests

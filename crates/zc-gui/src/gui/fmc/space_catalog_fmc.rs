@@ -5,11 +5,11 @@ use tokio::sync::mpsc;
 use zc_router::{RouterClient, WorkspaceCatalogChanges, WorkspaceCatalogEntry, workspace_catalog};
 
 #[derive(Default)]
-pub(super) struct WorkspaceCatalogFmc {
+pub(in crate::gui) struct SpaceCatalogFmc {
 	bridge: Option<Task<()>>,
 }
 
-pub(super) enum WorkspaceCatalogEvent {
+pub(in crate::gui) enum SpaceCatalogEvent {
 	Loading,
 	Updated(CatalogResult),
 	Disconnected,
@@ -18,13 +18,13 @@ pub(super) enum WorkspaceCatalogEvent {
 type CatalogResult = Result<Vec<WorkspaceCatalogEntry>, String>;
 
 /// Connection lifecycle.
-impl WorkspaceCatalogFmc {
-	pub(super) fn connect(&mut self, client: RouterClient, runtime: &Handle, cx: &mut Context<Self>) {
+impl SpaceCatalogFmc {
+	pub(in crate::gui) fn connect(&mut self, client: RouterClient, runtime: &Handle, cx: &mut Context<Self>) {
 		self.bridge = None;
-		cx.emit(WorkspaceCatalogEvent::Loading);
+		cx.emit(SpaceCatalogEvent::Loading);
 
 		let Some(changes) = client.take_workspace_catalog_changes() else {
-			cx.emit(WorkspaceCatalogEvent::Updated(Err("Workspace catalog subscription unavailable.".into())));
+			cx.emit(SpaceCatalogEvent::Updated(Err("Space catalog subscription unavailable.".into())));
 			return;
 		};
 
@@ -32,21 +32,21 @@ impl WorkspaceCatalogFmc {
 		runtime.spawn(watch_catalog(client, changes, updates_tx));
 		self.bridge = Some(cx.spawn(async move |fmc, cx| {
 			while let Some(result) = updates_rx.recv().await {
-				if fmc.update(cx, |_, cx| cx.emit(WorkspaceCatalogEvent::Updated(result))).is_err() {
+				if fmc.update(cx, |_, cx| cx.emit(SpaceCatalogEvent::Updated(result))).is_err() {
 					break;
 				}
 			}
 		}));
 	}
 
-	pub(super) fn disconnect(&mut self, cx: &mut Context<Self>) {
+	pub(in crate::gui) fn disconnect(&mut self, cx: &mut Context<Self>) {
 		self.bridge = None;
-		cx.emit(WorkspaceCatalogEvent::Disconnected);
+		cx.emit(SpaceCatalogEvent::Disconnected);
 	}
 }
 
 /// Catalog snapshots and connection state.
-impl EventEmitter<WorkspaceCatalogEvent> for WorkspaceCatalogFmc {}
+impl EventEmitter<SpaceCatalogEvent> for SpaceCatalogFmc {}
 
 // region:    --- Support
 
@@ -62,7 +62,7 @@ async fn watch_catalog(
 			loop {
 				let result = match tokio::time::timeout(Duration::from_secs(5), workspace_catalog(&client)).await {
 					Ok(result) => result.map_err(|err| err.to_string()),
-					Err(_) => Err("Workspace catalog request timed out.".into()),
+					Err(_) => Err("Space catalog request timed out.".into()),
 				};
 				let failed = result.is_err();
 				if updates.send(result).await.is_err() {

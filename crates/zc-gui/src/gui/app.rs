@@ -1,6 +1,5 @@
-use super::view::RootView;
-use super::workspace_catalog_fmc::WorkspaceCatalogFmc;
-use super::workspace_catalog_state::WorkspaceCatalogState;
+use super::fmc::SpaceCatalogFmc;
+use super::view::{RootView, SpaceCatalogState};
 use gpui::{
 	App, AppContext, Bounds, Entity, Global, TitlebarOptions, WindowBounds, WindowHandle, WindowId, WindowOptions,
 	point, px, size,
@@ -21,7 +20,7 @@ pub enum ControlEvent {
 }
 
 #[derive(Clone)]
-pub(super) struct WorkspaceIo {
+pub(super) struct SpaceIo {
 	pub(super) runtime: Handle,
 	pub(super) socket_path: SPath,
 }
@@ -36,12 +35,12 @@ pub fn run_app(
 ) {
 	gpui_platform::application().run(move |app| {
 		gpui_component::init(app);
-		app.set_global(WorkspaceWindows::default());
+		app.set_global(SpaceWindows::default());
 		setup_window_lifecycle(app);
 
-		let io = WorkspaceIo { runtime, socket_path };
-		let catalog_fmc = app.new(|_| WorkspaceCatalogFmc::default());
-		let catalog = app.new(|cx| WorkspaceCatalogState::new(&catalog_fmc, cx));
+		let io = SpaceIo { runtime, socket_path };
+		let catalog_fmc = app.new(|_| SpaceCatalogFmc::default());
+		let catalog = app.new(|cx| SpaceCatalogState::new(&catalog_fmc, cx));
 		catalog_fmc.update(app, |fmc, cx| fmc.connect(control, &io.runtime, cx));
 		let initial = open_root_window(app, io.clone(), catalog.clone(), space_dir, client);
 		app.spawn(async move |cx| {
@@ -68,7 +67,7 @@ pub fn run_app(
 								continue;
 							}
 							Ok(Ok(Ok(_))) => {
-								eprintln!("Could not attach the new zcoder window: workspace identity changed");
+								eprintln!("Could not attach the new zcoder window: space identity changed");
 								continue;
 							}
 							_ => continue,
@@ -88,25 +87,25 @@ pub fn run_app(
 						let _ = done_rx.await;
 					}
 					ControlEvent::Activate(req) => {
-						cx.update(|app| activate_workspace(app, req));
+						cx.update(|app| activate_space(app, req));
 					}
 					ControlEvent::Disconnected => {
 						cx.update(|app| {
-							catalog_fmc.update(app, WorkspaceCatalogFmc::disconnect);
-							for_each_workspace(app, RootView::disconnect);
+							catalog_fmc.update(app, SpaceCatalogFmc::disconnect);
+							for_each_space_view(app, RootView::disconnect);
 						});
 					}
 					ControlEvent::Reconnected(control) => {
 						cx.update(|app| {
 							catalog_fmc.update(app, |fmc, cx| fmc.connect(control, &io.runtime, cx));
-							for_each_workspace(app, RootView::restore_workspace);
+							for_each_space_view(app, RootView::restore_space);
 						});
 					}
 				}
 			}
 			cx.update(|app| {
-				catalog_fmc.update(app, WorkspaceCatalogFmc::disconnect);
-				for_each_workspace(app, RootView::disconnect);
+				catalog_fmc.update(app, SpaceCatalogFmc::disconnect);
+				for_each_space_view(app, RootView::disconnect);
 			});
 		})
 		.detach();
@@ -114,7 +113,7 @@ pub fn run_app(
 }
 
 /// Router attachment on the Tokio runtime.
-impl WorkspaceIo {
+impl SpaceIo {
 	pub(super) async fn attach(&self, dir: &str) -> zc_router::Result<RouterClient> {
 		let info = ClientInfo::from_space_dir(dir).with_kind(ClientKind::App);
 		RouterClient::uds(&self.socket_path, info).await
@@ -124,20 +123,20 @@ impl WorkspaceIo {
 // region:    --- Support
 
 #[derive(Default)]
-struct WorkspaceWindows(Vec<WorkspaceWindow>);
+struct SpaceWindows(Vec<SpaceWindow>);
 
-struct WorkspaceWindow {
+struct SpaceWindow {
 	id: WindowId,
 	handle: WindowHandle<Root>,
 	view: Entity<RootView>,
 }
 
-impl Global for WorkspaceWindows {}
+impl Global for SpaceWindows {}
 
 fn open_root_window(
 	app: &mut App,
-	io: WorkspaceIo,
-	catalog: Entity<WorkspaceCatalogState>,
+	io: SpaceIo,
+	catalog: Entity<SpaceCatalogState>,
 	space_dir: String,
 	client: RouterClient,
 ) -> oneshot::Receiver<bool> {
@@ -166,9 +165,9 @@ fn open_root_window(
 			if let Ok((id, view)) = view_rx.await {
 				cx.update(|app| {
 					if app.windows().iter().any(|window| window.window_id() == id) {
-						app.global_mut::<WorkspaceWindows>()
+						app.global_mut::<SpaceWindows>()
 							.0
-							.push(WorkspaceWindow { id, handle, view });
+							.push(SpaceWindow { id, handle, view });
 						app.activate(true);
 						let _ = opened_tx.send(true);
 					}
@@ -185,7 +184,7 @@ fn open_root_window(
 
 fn setup_window_lifecycle(app: &mut App) {
 	app.on_window_closed(|app, win_id| {
-		app.global_mut::<WorkspaceWindows>().0.retain(|window| window.id != win_id);
+		app.global_mut::<SpaceWindows>().0.retain(|window| window.id != win_id);
 		if app.windows().is_empty() {
 			app.quit();
 		}
@@ -193,12 +192,12 @@ fn setup_window_lifecycle(app: &mut App) {
 	.detach();
 }
 
-fn activate_workspace(app: &mut App, req: AppActivateReq) {
+fn activate_space(app: &mut App, req: AppActivateReq) {
 	if req.deadline.remaining().is_err() {
 		return;
 	}
 	let Some((handle, view)) = app
-		.global::<WorkspaceWindows>()
+		.global::<SpaceWindows>()
 		.0
 		.last()
 		.map(|window| (window.handle, window.view.clone()))
@@ -207,13 +206,13 @@ fn activate_workspace(app: &mut App, req: AppActivateReq) {
 	};
 	if handle.update(app, |_, win, _| win.activate_window()).is_ok() {
 		app.activate(true);
-		view.update(app, |view, cx| view.switch_workspace(req, cx));
+		view.update(app, |view, cx| view.switch_space(req, cx));
 	}
 }
 
-fn for_each_workspace(app: &mut App, update: fn(&mut RootView, &mut gpui::Context<RootView>)) {
+fn for_each_space_view(app: &mut App, update: fn(&mut RootView, &mut gpui::Context<RootView>)) {
 	let views: Vec<_> = app
-		.global::<WorkspaceWindows>()
+		.global::<SpaceWindows>()
 		.0
 		.iter()
 		.map(|window| window.view.clone())

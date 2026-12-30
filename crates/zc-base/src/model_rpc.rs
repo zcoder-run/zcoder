@@ -70,7 +70,7 @@ async fn load_workspace_catalog(mm: &ModelManager) -> ModelRpcResult<Vec<Workspa
 	let mut entries = Vec::new();
 	loop {
 		let mut options = ListSpaceOptions::default().with_offset(offset).with_limit(PAGE_SIZE);
-		options.order_bys = Some("id asc".into());
+		options.order_bys = Some("id".into());
 		let spaces = SpaceBmc::list(mm, Some(options)).await.map_err(map_model_err)?;
 		if spaces.is_empty() {
 			break;

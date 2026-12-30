@@ -1,9 +1,8 @@
 // region:    --- Modules
 
 mod app;
+mod fmc;
 mod view;
-mod workspace_catalog_fmc;
-mod workspace_catalog_state;
 
 pub use app::{ControlEvent, run_app};
 

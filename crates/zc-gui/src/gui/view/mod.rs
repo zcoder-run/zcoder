@@ -1,9 +1,11 @@
 // region:    --- Modules
 
 mod root_view;
+mod space_catalog_state;
 mod space_view;
 mod title_view;
 
 pub(super) use root_view::RootView;
+pub(super) use space_catalog_state::SpaceCatalogState;
 
 // endregion: --- Modules

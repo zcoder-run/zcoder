@@ -276,7 +276,7 @@ where
 		.order_bys
 		.map(|ob| ob.join_for_sql())
 		.unwrap_or_else(|| "id".to_string());
-	// TODO: add the offset
+	let offset = list_options.offset.map(|offset| format!(" OFFSET {offset}")).unwrap_or_default();
 
 	// -- Select
 	let (sql, values) = if let Some(filter_fields) = filter_fields.as_ref() {
@@ -289,7 +289,7 @@ where
 			.join(" AND ");
 
 		let sql = format!(
-			"SELECT {} FROM {} WHERE {} ORDER BY {order_by} LIMIT {limit} ",
+			"SELECT {} FROM {} WHERE {} ORDER BY {order_by} LIMIT {limit}{offset} ",
 			E::sql_columns(),
 			MC::table_ref(),
 			where_clause,
@@ -298,7 +298,7 @@ where
 		(sql, fields_to_values(filter_fields)?)
 	} else {
 		let sql = format!(
-			"SELECT {} FROM {} ORDER BY {order_by} LIMIT {limit} ",
+			"SELECT {} FROM {} ORDER BY {order_by} LIMIT {limit}{offset} ",
 			E::sql_columns(),
 			MC::table_ref()
 		);
