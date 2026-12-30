@@ -161,7 +161,7 @@ impl RouterServer {
 				)
 				.await
 				{
-					tracing::error!("->> service connection error: {err}");
+					tracing::error!("service connection error: {err}");
 				}
 			});
 		}
@@ -243,7 +243,7 @@ async fn handle_conn(
 	let writer_task = tokio::spawn(async move {
 		while let Ok(msg) = res_rx.recv().await {
 			if let Err(err) = writer.write_frame(&msg).await {
-				tracing::error!("->> connection write error: {err}");
+				tracing::error!("connection write error: {err}");
 				break;
 			}
 		}
@@ -265,7 +265,7 @@ async fn handle_conn(
 			"incompatible router protocol version {version}; zc base expects {ROUTER_ROLE_VERSION}"
 		))),
 		_ => {
-			tracing::error!("->> first frame is not an attach, closing connection");
+			tracing::error!("first frame is not an attach, closing connection");
 			drop(res_tx);
 			let _ = writer_task.await;
 			return Ok(());
@@ -278,7 +278,7 @@ async fn handle_conn(
 			ClientRole::Workspace => match space_resolver.resolve(&info).await {
 				Ok(space_id) => space_id,
 				Err(err) => {
-					tracing::error!("->> attach failed for {}: {err}", info.space_dir);
+					tracing::error!("attach failed for {}: {err}", info.space_dir);
 					return Err(err);
 				}
 			},
@@ -341,7 +341,7 @@ async fn handle_conn(
 					)
 					.await
 					{
-						tracing::error!("->> workspace catalog route error: {err}");
+						tracing::error!("workspace catalog route error: {err}");
 					}
 				}
 				(ClientRole::Workspace, RouterMsgData::ModelRpcReq(_)) => {
@@ -359,13 +359,13 @@ async fn handle_conn(
 					)
 					.await
 					{
-						tracing::error!("->> route error: {err}");
+						tracing::error!("route error: {err}");
 					}
 				}
 				(ClientRole::Workspace, RouterMsgData::Exec(_)) => {
 					msg.space_id = space_id;
 					if let Err(err) = route(&exec_cmd_tx, &model_rpc_cmd_tx, &res_tx, msg).await {
-						tracing::error!("->> route error: {err}");
+						tracing::error!("route error: {err}");
 					}
 				}
 				(ClientRole::Launcher, RouterMsgData::AppOpen(_)) => {
@@ -493,10 +493,7 @@ impl ConnRegistry {
 		}
 		let conn_id = inner.next_id;
 		inner.next_id += 1;
-		tracing::debug!(
-			"->> client attached conn_id={conn_id} space_id={space_id:?} space_dir={}",
-			client_info.space_dir
-		);
+
 		inner.conns.insert(
 			conn_id,
 			ConnEntry {
@@ -540,7 +537,6 @@ impl ConnRegistry {
 	fn remove(&self, conn_id: ConnId) {
 		let mut inner = self.inner.lock().unwrap_or_else(|err| err.into_inner());
 		if let Some(entry) = inner.conns.remove(&conn_id) {
-			tracing::debug!("->> client detached conn_id={conn_id}");
 			if let Some(space_id) = open_space_id(&entry)
 				&& !inner.conns.values().any(|entry| open_space_id(entry) == Some(space_id))
 			{
@@ -815,7 +811,7 @@ mod tests {
 		let watch = server.conn_watch();
 		tokio::spawn(async move {
 			if let Err(err) = server.run().await {
-				tracing::error!("->> test server stopped: {err}");
+				tracing::error!("test server stopped: {err}");
 			}
 		});
 

@@ -1,5 +1,5 @@
-use crate::app_launch::run_app_open;
 use crate::Result;
+use crate::app_launch::run_app_open;
 use simple_fs::SPath;
 use zc_base::{BaseParts, ZcBaseConfig, start_base_parts};
 use zc_common::consts::{BASE_IDLE_GRACE_SECS, DEBUG_LOG_DIR_NAME, DEBUG_LOG_FILE_NAME};
@@ -103,18 +103,18 @@ async fn run_idle_monitor(mut conn_watch: ConnWatch) {
 	loop {
 		if conn_watch.count() == 0 {
 			tracing::debug!(
-				"->> 0 clients connected, starting idle grace timer ({}s)",
+				"0 clients connected, starting idle grace timer ({}s)",
 				BASE_IDLE_GRACE_SECS
 			);
 			tokio::select! {
 				_ = tokio::time::sleep(std::time::Duration::from_secs(BASE_IDLE_GRACE_SECS)) => {
 					if conn_watch.count() == 0 {
-						tracing::debug!("->> idle grace period expired with 0 clients, exiting");
+						tracing::info!("idle grace period expired with 0 clients, exiting");
 						break;
 					}
 				}
 				_ = conn_watch.wait_for_nonzero() => {
-					tracing::debug!("->> client connected, cancelling idle shutdown");
+					tracing::info!("client connected, cancelling idle shutdown");
 				}
 			}
 		} else {

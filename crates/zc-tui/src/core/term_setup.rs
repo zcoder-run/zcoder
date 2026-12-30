@@ -39,9 +39,6 @@ impl TermSetup {
 		let query_res = supports_keyboard_enhancement();
 		// Without this, most macOS terminals report Option + Enter as a plain Enter.
 		let kbd_enhanced = should_enable_kbd_enhancement(kind, matches!(query_res, Ok(true)));
-		tracing::debug!(
-			"->> terminal kind: {kind:?}, keyboard enhancement query: {query_res:?}, keyboard enhancement: {kbd_enhanced}"
-		);
 		if kbd_enhanced {
 			// DISAMBIGUATE_ESCAPE_CODES alone keeps legacy bytes for Enter and Shift + key, so
 			// Shift + Enter still arrives as a plain Enter. REPORT_ALL_KEYS_AS_ESCAPE_CODES encodes

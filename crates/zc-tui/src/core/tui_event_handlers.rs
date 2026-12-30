@@ -69,18 +69,15 @@ pub async fn handle_term_event(state: &mut TuiState, tui_tx: &TuiTx, term_event:
 			KeyCode::End if key.modifiers.contains(KeyModifiers::CONTROL) => {
 				state.set_scroll(ScrollIden::AnswerContent, u16::MAX);
 			}
-			_ if is_send_key(&key) => {
-				tracing::debug!("->> send key: {key:?}");
-				match StateProcessor::submit_prompt(state) {
-					PromptSubmit::Quit => {
-						let _ = tui_tx.send(TuiEvent::Action(AppActionEvent::Quit)).await;
-					}
-					PromptSubmit::Run(text) => {
-						let _ = tui_tx.send(TuiEvent::Action(AppActionEvent::RunPrompt(text))).await;
-					}
-					PromptSubmit::Newline | PromptSubmit::Ignored => {}
+			_ if is_send_key(&key) => match StateProcessor::submit_prompt(state) {
+				PromptSubmit::Quit => {
+					let _ = tui_tx.send(TuiEvent::Action(AppActionEvent::Quit)).await;
 				}
-			}
+				PromptSubmit::Run(text) => {
+					let _ = tui_tx.send(TuiEvent::Action(AppActionEvent::RunPrompt(text))).await;
+				}
+				PromptSubmit::Newline | PromptSubmit::Ignored => {}
+			},
 			KeyCode::PageUp => {
 				state.dec_scroll(ScrollIden::AnswerContent, 5);
 			}
@@ -227,7 +224,7 @@ pub async fn handle_model_event(
 				match air_get(client, air_id).await {
 					Ok(Some(air)) if air.run_id == run_id => apply_air_state(state, &air),
 					Ok(_) => (),
-					Err(err) => tracing::debug!("->> Failed to refresh AI work: {err}"),
+					Err(err) => tracing::warn!("Failed to refresh AI work: {err}"),
 				}
 			}
 		}
@@ -682,7 +679,10 @@ mod tests {
 			EntityType::Run,
 			EntityAction::Updated,
 			Some(old_run_id),
-			zc_core::model::RelIds { run_id: Some(old_run_id), space_id: Some(space_id) },
+			zc_core::model::RelIds {
+				run_id: Some(old_run_id),
+				space_id: Some(space_id),
+			},
 			Some(old_bench_id),
 		);
 		handle_model_event(&mut state, &client, old_update).await?;
@@ -702,7 +702,12 @@ mod tests {
 	async fn run_fixture(mm: &ModelManager) -> Result<zc_core::model::RunForCreate> {
 		let space_id = SpaceBmc::get_or_create_by_dir(mm, "/tmp/zc-test-tui-run-fixture", None).await?;
 		let bench = BenchBmc::get_default(mm, space_id).await?;
-		Ok(zc_core::model::RunForCreate { space_id, bench_id: bench.id, prompt: None, answer: None })
+		Ok(zc_core::model::RunForCreate {
+			space_id,
+			bench_id: bench.id,
+			prompt: None,
+			answer: None,
+		})
 	}
 }
 

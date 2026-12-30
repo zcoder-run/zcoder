@@ -11,8 +11,8 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use zc_gui::ControlEvent;
 use zc_router::{
-	AppActivateReq, AppControl, AppDeadline, AppLaunchContext, AppOpenCall, AppOpenReq, AppOpenResult, ClientInfo, ClientKind,
-	ClientRole, RouterClient, SpaceResolver,
+	AppActivateReq, AppControl, AppDeadline, AppLaunchContext, AppOpenCall, AppOpenReq, AppOpenResult, ClientInfo,
+	ClientKind, ClientRole, RouterClient, SpaceResolver,
 };
 
 /// Enable only when the private entry point retains the inherited claim and registers control.
@@ -57,7 +57,14 @@ pub fn run_internal_app(space_dir: String, runtime: &Runtime) -> Result<()> {
 
 	let (events_tx, events_rx) = mpsc::channel(32);
 	let supervisor = runtime.spawn(supervise_control(socket_path.clone(), info, control.clone(), events_tx));
-	zc_gui::run_app(space_dir, workspace, control, socket_path, runtime.handle().clone(), events_rx);
+	zc_gui::run_app(
+		space_dir,
+		workspace,
+		control,
+		socket_path,
+		runtime.handle().clone(),
+		events_rx,
+	);
 	supervisor.abort();
 	Ok(())
 }
@@ -93,8 +100,10 @@ fn launcher_context(space_dir: &SPath) -> AppLaunchContext {
 
 	let authority = match env::var("XAUTHORITY") {
 		Ok(path) => Some(path),
-		Err(env::VarError::NotPresent) => env::home_dir()
-			.and_then(|home| home.to_str().map(|home| SPath::from(home).join(".Xauthority").as_str().to_owned())),
+		Err(env::VarError::NotPresent) => env::home_dir().and_then(|home| {
+			home.to_str()
+				.map(|home| SPath::from(home).join(".Xauthority").as_str().to_owned())
+		}),
 		Err(env::VarError::NotUnicode(_)) => Some(String::new()),
 	};
 	let xauthority = authority.map(|path| {
@@ -119,8 +128,7 @@ fn launcher_context(_: &SPath) -> AppLaunchContext {
 }
 
 fn retain_inherited_claim(path: &SPath) -> Result<File> {
-	let fd = rustix::io::dup(std::io::stdin())
-		.map_err(|err| format!("cannot retain inherited GUI claim: {err}"))?;
+	let fd = rustix::io::dup(std::io::stdin()).map_err(|err| format!("cannot retain inherited GUI claim: {err}"))?;
 	let file = File::from(fd);
 	let metadata = file.metadata().map_err(Error::custom_from_err)?;
 	let expected = std::fs::symlink_metadata(path.as_str()).map_err(Error::custom_from_err)?;
@@ -133,7 +141,8 @@ fn retain_inherited_claim(path: &SPath) -> Result<File> {
 	{
 		return Err("GUI stdin is not the daemon's private instance claim".into());
 	}
-	file.try_lock().map_err(|err| format!("cannot retain inherited GUI lock: {err}"))?;
+	file.try_lock()
+		.map_err(|err| format!("cannot retain inherited GUI lock: {err}"))?;
 	Ok(file)
 }
 
@@ -171,7 +180,7 @@ async fn supervise_control(
 					client = reconnected;
 					break;
 				}
-				Err(err) => tracing::debug!("->> GUI control reconnect failed: {err}"),
+				Err(err) => tracing::warn!("GUI control reconnect failed: {err}"),
 			}
 			tokio::time::sleep(delay).await;
 			delay = (delay * 2).min(Duration::from_secs(2));
@@ -254,14 +263,24 @@ fn try_claim(path: &SPath) -> zc_router::Result<Option<File>> {
 	.map_err(|err| format!("cannot open GUI instance claim at {}: {err}", path.as_str()))?;
 	let file = File::from(fd);
 	let meta = file.metadata()?;
-	if !meta.is_file() || meta.uid() != rustix::process::geteuid().as_raw() || meta.mode() & 0o077 != 0 || meta.nlink() != 1 {
-		return Err(format!("GUI instance claim must be a private file owned by the daemon user: {}", path.as_str()).into());
+	if !meta.is_file()
+		|| meta.uid() != rustix::process::geteuid().as_raw()
+		|| meta.mode() & 0o077 != 0
+		|| meta.nlink() != 1
+	{
+		return Err(format!(
+			"GUI instance claim must be a private file owned by the daemon user: {}",
+			path.as_str()
+		)
+		.into());
 	}
 
 	match file.try_lock() {
 		Ok(()) => Ok(Some(file)),
 		Err(TryLockError::WouldBlock) => Ok(None),
-		Err(TryLockError::Error(err)) => Err(format!("cannot lock GUI instance claim at {}: {err}", path.as_str()).into()),
+		Err(TryLockError::Error(err)) => {
+			Err(format!("cannot lock GUI instance claim at {}: {err}", path.as_str()).into())
+		}
 	}
 }
 
@@ -300,12 +319,7 @@ async fn prepare_launch(req: &AppOpenReq) -> zc_router::Result<Command> {
 	Ok(cmd)
 }
 
-fn spawn_app(
-	mut cmd: Command,
-	claim: File,
-	log_path: &SPath,
-	req: &AppOpenReq,
-) -> zc_router::Result<()> {
+fn spawn_app(mut cmd: Command, claim: File, log_path: &SPath, req: &AppOpenReq) -> zc_router::Result<()> {
 	let log = OpenOptions::new()
 		.create(true)
 		.append(true)
@@ -393,8 +407,7 @@ async fn linux_session(context: &zc_router::LinuxLaunchContext) -> zc_router::Re
 			&& matches!(
 				tokio::time::timeout(Duration::from_millis(500), UnixStream::connect(&socket)).await,
 				Ok(Ok(_))
-			)
-		{
+			) {
 			return Ok(LinuxSession::Wayland { display, runtime_dir });
 		}
 	}
