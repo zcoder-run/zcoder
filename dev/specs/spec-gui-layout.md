@@ -1,0 +1,52 @@
+# GUI Layout
+
+## Intent
+
+Describe the rendered hierarchy of a GUI workspace window, including where the workspace switcher and latest bench result appear.
+
+## Code Design
+
+### View Hierarchy
+
+Each workspace window mounts a `zc_gui::gui::view::root_view::RootView` inside `gpui_component::Root`. The tree shows visual containment, not entity ownership. Typed views use fully qualified Rust names; other labels name layout regions or controls. Conditional elements are marked in parentheses.
+
+```text
+gpui_component::Root
+`-- zc_gui::gui::view::root_view::RootView
+    `-- zc_gui::gui::view::space_view::SpaceView
+        |-- Bench sidebar
+        |   `-- Scrollable bench list or status message
+        `-- Main pane
+            |-- zc_gui::gui::view::title_view::TitleView
+            |   |-- Title bar
+            |   |   |-- Workspace switcher
+            |   |   `-- Theme toggle
+            |   `-- Workspace menu (when open, overlaid below the title bar)
+            |       `-- Scrollable workspace list or catalog status
+            |-- Bench content
+            |   |-- Refresh error and Retry button (when available)
+            |   |-- Scrollable latest result
+            |   |   |-- Status and optional metrics, prompt, and answer or error
+            |   |   `-- Placeholder (when there is no run to show)
+            |   |-- Prompt submission error (when present)
+            |   `-- Prompt textarea and Send button (when a bench is selected)
+            `-- Workspace attachment error (when present)
+```
+
+- `app.rs` creates the component root and the `RootView` for each window. `RootView` creates both `TitleView` and `SpaceView`, but `SpaceView` renders `TitleView` inside the main pane.
+
+- The sidebar sits beside the main pane and reserves title-bar height at the top. The title bar belongs to the main pane and does not span the sidebar.
+
+- The workspace menu is a deferred popup anchored below the title bar. The bench list and latest result have their own scroll areas.
+
+All source paths below are relative to `crates/zc-gui/src/gui/`:
+
+- `app.rs` and `view/root_view.rs`: window setup and view composition.
+
+- `view/space_view.rs`: sidebar, main pane, latest result, and prompt composer.
+
+- `view/title_view.rs` and `comp/popup.rs`: title bar, workspace menu, and popup positioning.
+
+## Design Considerations
+
+The tree shows where elements appear, while the notes distinguish that layout from entity ownership. The workspace menu is marked as an overlay because opening it does not push the bench content down.
