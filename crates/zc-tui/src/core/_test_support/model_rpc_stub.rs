@@ -1,6 +1,6 @@
 // region:    --- Modules
 
-use zc_base::model::{AirBmc, BenchBmc, ModelManager, RunBmc, get_model_manager};
+use zc_base::model::{AixcBmc, BenchBmc, ModelManager, RunBmc, get_model_manager};
 use zc_common::event_base::new_mpsc_bounded;
 use zc_core::model::Id;
 use zc_router::{
@@ -69,14 +69,14 @@ async fn run_model_rpc_stub(mut model_rpc_cmd_rx: ModelRpcCmdRx, attached_space_
 			}
 			ModelRpcCmd::AirGet { id, res_tx } => {
 				let reply = match get_model_manager() {
-					Ok(mm) => AirBmc::get(mm, id).await.map(Some).map_err(map_model_err),
+					Ok(mm) => AixcBmc::get(mm, id).await.map(Some).map_err(map_model_err),
 					Err(err) => Err(map_model_err(err)),
 				};
 				res_tx.send(ModelRpcReply::Air(reply));
 			}
 			ModelRpcCmd::AirList { options, res_tx } => {
 				let reply = match get_model_manager() {
-					Ok(mm) => AirBmc::list(mm, Some(options)).await.map_err(map_model_err),
+					Ok(mm) => AixcBmc::list(mm, Some(options)).await.map_err(map_model_err),
 					Err(err) => Err(map_model_err(err)),
 				};
 				res_tx.send(ModelRpcReply::AirList(reply));

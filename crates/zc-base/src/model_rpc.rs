@@ -1,4 +1,4 @@
-use crate::model::{AirBmc, BenchBmc, Id, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager};
+use crate::model::{AixcBmc, BenchBmc, Id, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager};
 use zc_router::{ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, ModelRpcResult, WorkspaceCatalogEntry};
 
 // region:    --- Model RPC Handler
@@ -33,14 +33,14 @@ async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
 		}
 		ModelRpcCmd::AirGet { id, res_tx } => {
 			let reply = match model_manager() {
-				Ok(mm) => AirBmc::get(mm, id).await.map(Some).map_err(map_model_err),
+				Ok(mm) => AixcBmc::get(mm, id).await.map(Some).map_err(map_model_err),
 				Err(err) => Err(err),
 			};
 			res_tx.send(ModelRpcReply::Air(reply));
 		}
 		ModelRpcCmd::AirList { options, res_tx } => {
 			let reply = match model_manager() {
-				Ok(mm) => AirBmc::list(mm, Some(options)).await.map_err(map_model_err),
+				Ok(mm) => AixcBmc::list(mm, Some(options)).await.map_err(map_model_err),
 				Err(err) => Err(err),
 			};
 			res_tx.send(ModelRpcReply::AirList(reply));

@@ -7,7 +7,7 @@ use crate::core::types::ScrollIden;
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind};
 use ratatui::layout::Position;
 use zc_core::exec::{ExecCmd, ExecEvent};
-use zc_core::model::{Air, EntityAction, EntityType, ModelChangeEvent};
+use zc_core::model::{Aixc, EntityAction, EntityType, ModelChangeEvent};
 use zc_router::{RouterClient, air_get, bench_get_default, run_latest_for_bench, submit_prompt};
 
 /// return `true` if needs quit
@@ -247,7 +247,7 @@ async fn refresh_latest_result(state: &mut TuiState, client: &RouterClient) {
 
 /// Applies an Air row change to the TUI state by projecting it into the AI work
 /// started or done phase.
-fn apply_air_state(state: &mut TuiState, air: &Air) {
+fn apply_air_state(state: &mut TuiState, air: &Aixc) {
 	let model = air.model_ov.clone().or(air.model_upstream.clone());
 	let start_us = air.ai_start.or(air.start).unwrap_or(air.ctime).as_i64();
 
@@ -273,7 +273,7 @@ mod tests {
 	use super::*;
 	use crate::core::_test_support::{start_router_with_scoped_stub, start_router_with_stub};
 	use crossterm::event::{KeyEvent, KeyEventState};
-	use zc_base::model::{AirBmc, BenchBmc, ModelManager, RunBmc, SpaceBmc, get_model_manager};
+	use zc_base::model::{AixcBmc, BenchBmc, ModelManager, RunBmc, SpaceBmc, get_model_manager};
 	use zc_common::event_base::new_mpsc_bounded;
 
 	#[tokio::test]
@@ -348,7 +348,7 @@ mod tests {
 		state.set_status("Sending to AI...".to_string());
 
 		let mm = get_model_manager()?;
-		let fixture = run_fixture(mm).await?;
+		let fixture = run_fixture(mm, "/tmp/zc-test-tui-exec-run-error").await?;
 		let client = start_router_with_scoped_stub(fixture.space_id)?;
 		StateProcessor::select_default_bench(&mut state, fixture.bench_id);
 		let run_id = RunBmc::create(
@@ -389,7 +389,7 @@ mod tests {
 		let (tui_tx, _) = new_mpsc_bounded("test_tui", 10)?;
 
 		let mm = get_model_manager()?;
-		let fixture = run_fixture(mm).await?;
+		let fixture = run_fixture(mm, "/tmp/zc-test-tui-model-event-run-error").await?;
 		let client = start_router_with_scoped_stub(fixture.space_id)?;
 		StateProcessor::select_default_bench(&mut state, fixture.bench_id);
 		let bench_id = fixture.bench_id;
@@ -439,7 +439,7 @@ mod tests {
 
 		let mm = get_model_manager()?;
 
-		let fixture = run_fixture(mm).await?;
+		let fixture = run_fixture(mm, "/tmp/zc-test-tui-aixc-lifecycle").await?;
 		let bench_id = fixture.bench_id;
 		let run_id = RunBmc::create(
 			mm,
@@ -475,7 +475,7 @@ mod tests {
 			ai_end: None,
 			end: None,
 		};
-		let air_id = AirBmc::create_next(mm, run_id, air_c).await?;
+		let air_id = AixcBmc::create_next(mm, run_id, air_c).await?;
 
 		// -- Exec: Aixc model change (In Progress)
 		let model_event = TuiEvent::Model(zc_core::model::ModelChangeEvent::new_with_bench(
@@ -499,7 +499,7 @@ mod tests {
 		handle_tui_event(&mut state, &tui_tx, &client, TuiEvent::Tick(2_500_000)).await?;
 
 		// -- Setup: Update Aixc to Done with tokens
-		AirBmc::update(
+		AixcBmc::update(
 			mm,
 			air_id,
 			zc_core::model::AirForUpdate {
@@ -699,8 +699,10 @@ mod tests {
 
 	// -- Test Support
 
-	async fn run_fixture(mm: &ModelManager) -> Result<zc_core::model::RunForCreate> {
-		let space_id = SpaceBmc::get_or_create_by_dir(mm, "/tmp/zc-test-tui-run-fixture", None).await?;
+	/// Each test must pass its own `space_dir`, since the model manager is shared by parallel tests
+	/// and the latest run is resolved per bench.
+	async fn run_fixture(mm: &ModelManager, space_dir: &str) -> Result<zc_core::model::RunForCreate> {
+		let space_id = SpaceBmc::get_or_create_by_dir(mm, space_dir, None).await?;
 		let bench = BenchBmc::get_default(mm, space_id).await?;
 		Ok(zc_core::model::RunForCreate {
 			space_id,

@@ -3,7 +3,7 @@ use super::bench_bmc::touch_bench;
 use crate::model::db::DbTx;
 use crate::model::support::{DEFAULT_LIST_LIMIT, DbBmc};
 use crate::model::{
-	AirBmc, EntityAction, EntityType, Id, ModelChangeEvent, ModelManager, RelIds, Result, Run, RunForCreate,
+	AixcBmc, EntityAction, EntityType, Id, ModelChangeEvent, ModelManager, RelIds, Result, Run, RunForCreate,
 	RunForUpdate, get_model_bus,
 };
 use modql::SqliteFromRow;
@@ -146,7 +146,7 @@ impl RunBmc {
 	}
 
 	pub async fn recompute_total_cost(mm: &ModelManager, run_id: Id) -> Result<f64> {
-		let airs = AirBmc::list_for_run(mm, run_id).await?;
+		let airs = AixcBmc::list_for_run(mm, run_id).await?;
 		let total_cost: f64 = airs.iter().filter_map(|a| a.cost).sum();
 		let run_u = RunForUpdate {
 			total_cost: Some(total_cost),
@@ -183,7 +183,10 @@ fn publish_run_write(action: EntityAction, id: Id, scope: RunScope) {
 		RunBmc::ENTITY_TYPE,
 		action,
 		Some(id),
-		RelIds { run_id: None, space_id: Some(scope.space_id) },
+		RelIds {
+			run_id: None,
+			space_id: Some(scope.space_id),
+		},
 		Some(scope.bench_id),
 	));
 }
@@ -211,7 +214,12 @@ pub(crate) async fn run_create_fixture(mm: &ModelManager) -> Result<RunForCreate
 
 	let space_id = SpaceBmc::get_or_create_by_dir(mm, "/tmp/zc-test-run-fixture", None).await?;
 	let bench = BenchBmc::get_default(mm, space_id).await?;
-	Ok(RunForCreate { space_id, bench_id: bench.id, prompt: None, answer: None })
+	Ok(RunForCreate {
+		space_id,
+		bench_id: bench.id,
+		prompt: None,
+		answer: None,
+	})
 }
 
 #[cfg(test)]
@@ -310,8 +318,8 @@ mod tests {
 			cost: Some(0.0375),
 			..air1.clone()
 		};
-		crate::model::AirBmc::create_next(mm, run_id, air1).await?;
-		crate::model::AirBmc::create_next(mm, run_id, air2).await?;
+		crate::model::AixcBmc::create_next(mm, run_id, air1).await?;
+		crate::model::AixcBmc::create_next(mm, run_id, air2).await?;
 
 		// -- Exec
 		let total = RunBmc::recompute_total_cost(mm, run_id).await?;

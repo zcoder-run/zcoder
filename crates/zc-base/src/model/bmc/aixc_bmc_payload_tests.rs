@@ -27,10 +27,10 @@ async fn test_model_air_bmc_create_reuses_payloads_and_hydrates_reads() -> Resul
 	let mut events = get_model_bus().subscribe();
 
 	// -- Exec
-	let id = AirBmc::create(&mm, input).await?;
-	let air = AirBmc::get(&mm, id).await?;
-	let all = AirBmc::list(&mm, Some(ListOptions::from_limit(1))).await?;
-	let scoped = AirBmc::list_for_run(&mm, run_id).await?;
+	let id = AixcBmc::create(&mm, input).await?;
+	let air = AixcBmc::get(&mm, id).await?;
+	let all = AixcBmc::list(&mm, Some(ListOptions::from_limit(1))).await?;
+	let scoped = AixcBmc::list_for_run(&mm, run_id).await?;
 	let reused_refs = mm
 		.db()
 		.exec_returning_num(
@@ -91,14 +91,14 @@ async fn test_model_air_bmc_update_preserves_omissions_and_skips_noops() -> Resu
 	let run_id = RunBmc::create(&mm, fixture).await?;
 	let mut input = air_for_create(run_id);
 	input.prompt_json = Some("original prompt".into());
-	let id = AirBmc::create(&mm, input).await?;
-	let original = AirBmc::get(&mm, id).await?;
+	let id = AixcBmc::create(&mm, input).await?;
+	let original = AixcBmc::get(&mm, id).await?;
 	mm.db().exec("UPDATE aixc SET mtime = 0 WHERE id = ?1", [id]).await?;
 	let mut events = get_model_bus().subscribe();
 
 	// -- Exec
-	let empty = AirBmc::update(&mm, id, AirForUpdate::default()).await?;
-	let missing = AirBmc::update(
+	let empty = AixcBmc::update(&mm, id, AirForUpdate::default()).await?;
+	let missing = AixcBmc::update(
 		&mm,
 		Id::default(),
 		AirForUpdate {
@@ -108,7 +108,7 @@ async fn test_model_air_bmc_update_preserves_omissions_and_skips_noops() -> Resu
 	)
 	.await?;
 	let mtime: i64 = mm.db().exec_returning_as("SELECT mtime FROM aixc WHERE id = ?1", [id]).await?;
-	let updated = AirBmc::update(
+	let updated = AixcBmc::update(
 		&mm,
 		id,
 		AirForUpdate {
@@ -119,7 +119,7 @@ async fn test_model_air_bmc_update_preserves_omissions_and_skips_noops() -> Resu
 		},
 	)
 	.await?;
-	let air = AirBmc::get(&mm, id).await?;
+	let air = AixcBmc::get(&mm, id).await?;
 	let answer_id: Id = mm
 		.db()
 		.exec_returning_as("SELECT answer_uc_id FROM aixc WHERE id = ?1", [id])
@@ -161,7 +161,7 @@ async fn test_model_air_bmc_create_and_update_roll_back_rejected_writes() -> Res
 	// -- Setup & Fixtures
 	let mm = ModelManager::new()?;
 	let run_id = RunBmc::create(&mm, run_create_fixture(&mm).await?).await?;
-	let id = AirBmc::create(&mm, air_for_create(run_id)).await?;
+	let id = AixcBmc::create(&mm, air_for_create(run_id)).await?;
 	for (name, operation) in [("reject_aixc_insert", "INSERT"), ("reject_aixc_update", "UPDATE")] {
 		let sql = format!(
 			"CREATE TEMP TRIGGER {name} BEFORE {operation} ON aixc
@@ -177,8 +177,8 @@ async fn test_model_air_bmc_create_and_update_roll_back_rejected_writes() -> Res
 	let mut events = get_model_bus().subscribe();
 
 	// -- Exec
-	let create = AirBmc::create(&mm, input).await;
-	let update = AirBmc::update(
+	let create = AixcBmc::create(&mm, input).await;
+	let update = AixcBmc::update(
 		&mm,
 		id,
 		AirForUpdate {
@@ -192,8 +192,8 @@ async fn test_model_air_bmc_create_and_update_roll_back_rejected_writes() -> Res
 	assert!(create.is_err());
 	assert!(update.is_err());
 	assert_eq!(RunBmc::get(&mm, run_id).await?.aixc_idx_seq, 1);
-	assert_eq!(AirBmc::list_for_run(&mm, run_id).await?.len(), 1);
-	assert_eq!(AirBmc::get(&mm, id).await?.error, None);
+	assert_eq!(AixcBmc::list_for_run(&mm, run_id).await?.len(), 1);
+	assert_eq!(AixcBmc::get(&mm, id).await?.error, None);
 	assert_eq!(
 		mm.db().exec_returning_num("SELECT COUNT(*) FROM ucontent", []).await?,
 		0
@@ -211,24 +211,41 @@ async fn test_model_air_bmc_run_and_air_writes_touch_bench_without_editing_it() 
 	let fixture = run_create_fixture(&mm).await?;
 	let bench_id = fixture.bench_id;
 	let db = mm.db();
-	db.exec("UPDATE bench SET mtime = 0, ltime = 0 WHERE id = ?1", [bench_id]).await?;
+	db.exec("UPDATE bench SET mtime = 0, ltime = 0 WHERE id = ?1", [bench_id])
+		.await?;
 
 	// -- Exec & Check
 	let run_id = RunBmc::create(&mm, fixture).await?;
 	assert_bench_activity(&mm, bench_id, true).await?;
 
 	db.exec("UPDATE bench SET ltime = 0 WHERE id = ?1", [bench_id]).await?;
-	RunBmc::update(&mm, run_id, RunForUpdate { answer: Some("done".into()), ..Default::default() }).await?;
+	RunBmc::update(
+		&mm,
+		run_id,
+		RunForUpdate {
+			answer: Some("done".into()),
+			..Default::default()
+		},
+	)
+	.await?;
 	assert_bench_activity(&mm, bench_id, true).await?;
 
 	db.exec("UPDATE bench SET ltime = 0 WHERE id = ?1", [bench_id]).await?;
-	let air_id = AirBmc::create(&mm, air_for_create(run_id)).await?;
+	let air_id = AixcBmc::create(&mm, air_for_create(run_id)).await?;
 	assert_bench_activity(&mm, bench_id, true).await?;
 
 	db.exec("UPDATE bench SET ltime = 0 WHERE id = ?1", [bench_id]).await?;
-	assert_eq!(AirBmc::update(&mm, air_id, AirForUpdate::default()).await?, 0);
+	assert_eq!(AixcBmc::update(&mm, air_id, AirForUpdate::default()).await?, 0);
 	assert_bench_activity(&mm, bench_id, false).await?;
-	AirBmc::update(&mm, air_id, AirForUpdate { label: Some("updated".into()), ..Default::default() }).await?;
+	AixcBmc::update(
+		&mm,
+		air_id,
+		AirForUpdate {
+			label: Some("updated".into()),
+			..Default::default()
+		},
+	)
+	.await?;
 	assert_bench_activity(&mm, bench_id, true).await?;
 	Ok(())
 }
@@ -236,8 +253,14 @@ async fn test_model_air_bmc_run_and_air_writes_touch_bench_without_editing_it() 
 // region:    --- Test Support
 
 async fn assert_bench_activity(mm: &ModelManager, bench_id: Id, touched: bool) -> Result<()> {
-	let mtime: i64 = mm.db().exec_returning_as("SELECT mtime FROM bench WHERE id = ?1", [bench_id]).await?;
-	let ltime: i64 = mm.db().exec_returning_as("SELECT ltime FROM bench WHERE id = ?1", [bench_id]).await?;
+	let mtime: i64 = mm
+		.db()
+		.exec_returning_as("SELECT mtime FROM bench WHERE id = ?1", [bench_id])
+		.await?;
+	let ltime: i64 = mm
+		.db()
+		.exec_returning_as("SELECT ltime FROM bench WHERE id = ?1", [bench_id])
+		.await?;
 	assert_eq!(mtime, 0);
 	if touched {
 		assert!(ltime > 0);

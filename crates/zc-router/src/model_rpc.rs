@@ -4,7 +4,7 @@ use derive_more::Display;
 use serde::{Deserialize, Serialize};
 use zc_common::MsgId;
 use zc_common::event_base::{OnceRx, OnceTx, new_once};
-use zc_core::model::{Air, Bench, Id, ListAirOptions, ListRunOptions, Run, Space};
+use zc_core::model::{Aixc, Bench, Id, ListAirOptions, ListRunOptions, Run, Space};
 
 // region:    --- Types
 
@@ -29,7 +29,9 @@ pub enum ModelRpcReq {
 	WorkspaceCatalog,
 	BenchGetDefault,
 	BenchListActive,
-	RunLatestForBench { bench_id: Id },
+	RunLatestForBench {
+		bench_id: Id,
+	},
 	BenchCreateNumbered,
 }
 
@@ -49,7 +51,11 @@ impl ModelRpcReq {
 			ModelRpcReq::WorkspaceCatalog => ModelRpcCmd::WorkspaceCatalog { res_tx },
 			ModelRpcReq::BenchGetDefault => ModelRpcCmd::BenchGetDefault { space_id, res_tx },
 			ModelRpcReq::BenchListActive => ModelRpcCmd::BenchListActive { space_id, res_tx },
-			ModelRpcReq::RunLatestForBench { bench_id } => ModelRpcCmd::RunLatestForBench { space_id, bench_id, res_tx },
+			ModelRpcReq::RunLatestForBench { bench_id } => ModelRpcCmd::RunLatestForBench {
+				space_id,
+				bench_id,
+				res_tx,
+			},
 			ModelRpcReq::BenchCreateNumbered => ModelRpcCmd::BenchCreateNumbered { space_id, res_tx },
 		}
 	}
@@ -126,8 +132,8 @@ pub enum ModelRpcCmd {
 pub enum ModelRpcReply {
 	Run(ModelRpcResult<Option<Run>>),
 	RunList(ModelRpcResult<Vec<Run>>),
-	Air(ModelRpcResult<Option<Air>>),
-	AirList(ModelRpcResult<Vec<Air>>),
+	Air(ModelRpcResult<Option<Aixc>>),
+	AirList(ModelRpcResult<Vec<Aixc>>),
 	DbSize(ModelRpcResult<i64>),
 	WorkspaceCatalog(ModelRpcResult<Vec<WorkspaceCatalogEntry>>),
 	BenchGetDefault(ModelRpcResult<Bench>),
@@ -194,7 +200,7 @@ pub async fn run_list(client: &RouterClient, options: ListRunOptions) -> ModelRp
 }
 
 /// Requests an air by id through the router client and awaits the single-use reply.
-pub async fn air_get(client: &RouterClient, id: Id) -> ModelRpcResult<Option<Air>> {
+pub async fn air_get(client: &RouterClient, id: Id) -> ModelRpcResult<Option<Aixc>> {
 	let (res_tx, res_rx) = new_once("model_rpc_air_get");
 	let req = ModelRpcReq::AirGet { id };
 	match request(client, req, res_tx, res_rx).await? {
@@ -204,7 +210,7 @@ pub async fn air_get(client: &RouterClient, id: Id) -> ModelRpcResult<Option<Air
 }
 
 /// Requests an air list through the router client and awaits the single-use reply.
-pub async fn air_list(client: &RouterClient, options: ListAirOptions) -> ModelRpcResult<Vec<Air>> {
+pub async fn air_list(client: &RouterClient, options: ListAirOptions) -> ModelRpcResult<Vec<Aixc>> {
 	let (res_tx, res_rx) = new_once("model_rpc_air_list");
 	let req = ModelRpcReq::AirList { options };
 	match request(client, req, res_tx, res_rx).await? {

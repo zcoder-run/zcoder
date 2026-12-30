@@ -1,7 +1,7 @@
 use crate::exec::Result;
 use crate::exec::air_exec::pricing::price_it;
 use crate::exec::air_exec::usage::{ExtractedUsage, extract_usage_metrics};
-use crate::model::{AirBmc, AirEndState, AirForCreate, AirForUpdate, EpochUs, Id, ModelManager, RunBmc};
+use crate::model::{AirEndState, AirForCreate, AirForUpdate, AixcBmc, EpochUs, Id, ModelManager, RunBmc};
 use genai::chat::{ChatOptions, ChatRequest, ChatResponse};
 
 /// Executes an AI chat request, automatically recording creation, timing, and update on the Air model entity.
@@ -16,7 +16,7 @@ pub async fn exec_air_chat(
 ) -> Result<(ChatResponse, Id)> {
 	let start = EpochUs::now();
 	let air_c = prep_air_for_create(run_id, space_id, Some(model), &chat_req, start, label);
-	let air_id = AirBmc::create_next(mm, run_id, air_c).await?;
+	let air_id = AixcBmc::create_next(mm, run_id, air_c).await?;
 
 	let ai_start = EpochUs::now();
 
@@ -28,14 +28,14 @@ pub async fn exec_air_chat(
 			let ai_end = EpochUs::now();
 			let end = ai_end;
 			let air_u = prep_air_for_success(&res, Some(ai_start), Some(ai_end), Some(end));
-			let _ = AirBmc::update(mm, air_id, air_u).await;
+			let _ = AixcBmc::update(mm, air_id, air_u).await;
 			let _ = RunBmc::recompute_total_cost(mm, run_id).await;
 			res
 		}
 		Err(err) => {
 			let ai_end = EpochUs::now();
 			let air_u = prep_air_for_error(err.to_string(), ai_end);
-			let _ = AirBmc::update(mm, air_id, air_u).await;
+			let _ = AixcBmc::update(mm, air_id, air_u).await;
 			return Err(err.into());
 		}
 	};
@@ -257,10 +257,10 @@ mod tests {
 		let start = EpochUs::now();
 		let chat_req = genai::chat::ChatRequest::from_messages(vec![genai::chat::ChatMessage::user("count to three")]);
 		let air_c = prep_air_for_create(run_id, None, Some("test-model"), &chat_req, start, Some("step-label"));
-		let air_id = AirBmc::create_next(mm, run_id, air_c).await?;
+		let air_id = AixcBmc::create_next(mm, run_id, air_c).await?;
 
 		// -- Check: Initial Air State
-		let air = AirBmc::get(mm, air_id).await?;
+		let air = AixcBmc::get(mm, air_id).await?;
 		assert_eq!(air.run_id, run_id);
 		assert_eq!(air.idx, 1);
 		assert_eq!(air.model_ov.as_deref(), Some("test-model"));
@@ -302,10 +302,10 @@ mod tests {
 		let end = EpochUs::now();
 
 		let update = prep_air_for_success(&res, Some(ai_start), Some(ai_end), Some(end));
-		AirBmc::update(mm, air_id, update).await?;
+		AixcBmc::update(mm, air_id, update).await?;
 
 		// -- Check: Updated Air State
-		let air = AirBmc::get(mm, air_id).await?;
+		let air = AixcBmc::get(mm, air_id).await?;
 		assert_eq!(air.model_upstream.as_deref(), Some("gpt-4o-mini"));
 		assert_eq!(air.token_in, Some(15));
 		assert_eq!(air.token_out, Some(25));
@@ -319,12 +319,12 @@ mod tests {
 
 		// -- Exec & Check: Error Case
 		let air_err_c = air_for_create(run_id);
-		let err_air_id = AirBmc::create_next(mm, run_id, air_err_c).await?;
+		let err_air_id = AixcBmc::create_next(mm, run_id, air_err_c).await?;
 		let err_end = EpochUs::now();
 		let err_update = prep_air_for_error("connection refused", err_end);
-		AirBmc::update(mm, err_air_id, err_update).await?;
+		AixcBmc::update(mm, err_air_id, err_update).await?;
 
-		let err_air = AirBmc::get(mm, err_air_id).await?;
+		let err_air = AixcBmc::get(mm, err_air_id).await?;
 		assert_eq!(err_air.idx, 2);
 		assert_eq!(err_air.error.as_deref(), Some("connection refused"));
 		assert_eq!(err_air.end_state.as_deref(), Some("error"));

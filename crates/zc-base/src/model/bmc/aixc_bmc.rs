@@ -5,7 +5,7 @@ use crate::model::db::DbTx;
 use crate::model::support::prep_fields::prep_fields_for_create;
 use crate::model::support::{DEFAULT_LIST_LIMIT, DbBmc};
 use crate::model::{
-	Air, AirForCreate, AirForUpdate, EntityAction, EntityType, Id, ModelChangeEvent, ModelManager, RelIds, Result,
+	AirForCreate, AirForUpdate, Aixc, EntityAction, EntityType, Id, ModelChangeEvent, ModelManager, RelIds, Result,
 	get_model_bus,
 };
 use modql::field::{HasSqliteFields, SqliteField};
@@ -15,15 +15,15 @@ use zc_common::time::now_micro;
 
 // region:    --- Bmc
 
-pub struct AirBmc;
+pub struct AixcBmc;
 
-impl DbBmc for AirBmc {
+impl DbBmc for AixcBmc {
 	const TABLE: &'static str = "aixc";
 	const ENTITY_TYPE: EntityType = EntityType::Aixc;
 }
 
 /// Basic CRUD
-impl AirBmc {
+impl AixcBmc {
 	pub async fn create(mm: &ModelManager, air_c: AirForCreate) -> Result<Id> {
 		let run_id = air_c.run_id;
 		Self::create_next(mm, run_id, air_c).await
@@ -139,7 +139,7 @@ impl AirBmc {
 	}
 
 	#[allow(unused)]
-	pub async fn get(mm: &ModelManager, id: Id) -> Result<Air> {
+	pub async fn get(mm: &ModelManager, id: Id) -> Result<Aixc> {
 		let sql = format!("SELECT * FROM ({AIR_PROJECTION}) AS aixc WHERE id = ?1 LIMIT 1");
 		let air = mm
 			.db()
@@ -150,7 +150,7 @@ impl AirBmc {
 	}
 
 	#[allow(unused)]
-	pub async fn list(mm: &ModelManager, list_options: Option<ListOptions>) -> Result<Vec<Air>> {
+	pub async fn list(mm: &ModelManager, list_options: Option<ListOptions>) -> Result<Vec<Aixc>> {
 		let list_options = list_options.unwrap_or_default();
 		let limit = list_options.limit.unwrap_or(DEFAULT_LIST_LIMIT);
 		let order_by = list_options
@@ -161,7 +161,7 @@ impl AirBmc {
 		mm.db().fetch_all(&sql, [limit]).await
 	}
 
-	pub async fn list_for_run(mm: &ModelManager, run_id: Id) -> Result<Vec<Air>> {
+	pub async fn list_for_run(mm: &ModelManager, run_id: Id) -> Result<Vec<Aixc>> {
 		let sql = format!("SELECT * FROM ({AIR_PROJECTION}) AS aixc WHERE run_id = ?1 ORDER BY id LIMIT ?2");
 		mm.db().fetch_all(&sql, (run_id, DEFAULT_LIST_LIMIT)).await
 	}
@@ -206,10 +206,13 @@ fn validate_space(input: Option<Id>, space_id: Id) -> Result<()> {
 
 fn publish_air_write(action: EntityAction, id: Id, run_id: Id, scope: RunScope) {
 	get_model_bus().publish(ModelChangeEvent::new_with_bench(
-		AirBmc::ENTITY_TYPE,
+		AixcBmc::ENTITY_TYPE,
 		action,
 		Some(id),
-		RelIds { run_id: Some(run_id), space_id: Some(scope.space_id) },
+		RelIds {
+			run_id: Some(run_id),
+			space_id: Some(scope.space_id),
+		},
 		Some(scope.bench_id),
 	));
 }
@@ -271,10 +274,10 @@ mod tests {
 		air_c.model_ov = Some("gpt-4".to_string());
 
 		// -- Exec
-		let air_id = AirBmc::create_next(mm, run_id, air_c).await?;
+		let air_id = AixcBmc::create_next(mm, run_id, air_c).await?;
 
 		// -- Check
-		let aixc = AirBmc::get(mm, air_id).await?;
+		let aixc = AixcBmc::get(mm, air_id).await?;
 		assert_eq!(aixc.run_id, run_id);
 		assert_eq!(aixc.idx, 1);
 		assert_eq!(aixc.label.as_deref(), Some("first call"));
@@ -298,28 +301,28 @@ mod tests {
 		let run_id = RunBmc::create(mm, run_c).await?;
 
 		// -- Exec & Check
-		let id1 = AirBmc::create_next(mm, run_id, {
+		let id1 = AixcBmc::create_next(mm, run_id, {
 			let mut c = air_for_create(run_id);
 			c.label = Some("first".to_string());
 			c
 		})
 		.await?;
-		let id2 = AirBmc::create_next(mm, run_id, {
+		let id2 = AixcBmc::create_next(mm, run_id, {
 			let mut c = air_for_create(run_id);
 			c.label = Some("second".to_string());
 			c
 		})
 		.await?;
-		let id3 = AirBmc::create_next(mm, run_id, {
+		let id3 = AixcBmc::create_next(mm, run_id, {
 			let mut c = air_for_create(run_id);
 			c.label = Some("third".to_string());
 			c
 		})
 		.await?;
 
-		let a1 = AirBmc::get(mm, id1).await?;
-		let a2 = AirBmc::get(mm, id2).await?;
-		let a3 = AirBmc::get(mm, id3).await?;
+		let a1 = AixcBmc::get(mm, id1).await?;
+		let a2 = AixcBmc::get(mm, id2).await?;
+		let a3 = AixcBmc::get(mm, id3).await?;
 
 		assert_eq!(a1.idx, 1);
 		assert_eq!(a2.idx, 2);
@@ -342,7 +345,7 @@ mod tests {
 		};
 		let run_id = RunBmc::create(mm, run_c).await?;
 
-		let air_id = AirBmc::create_next(mm, run_id, air_for_create(run_id)).await?;
+		let air_id = AixcBmc::create_next(mm, run_id, air_for_create(run_id)).await?;
 
 		let update = AirForUpdate {
 			label: Some("updated label".to_string()),
@@ -351,11 +354,11 @@ mod tests {
 		};
 
 		// -- Exec
-		let count = AirBmc::update(mm, air_id, update).await?;
+		let count = AixcBmc::update(mm, air_id, update).await?;
 
 		// -- Check
 		assert_eq!(count, 1);
-		let aixc = AirBmc::get(mm, air_id).await?;
+		let aixc = AixcBmc::get(mm, air_id).await?;
 		assert_eq!(aixc.label.as_deref(), Some("updated label"));
 		assert_eq!(aixc.model_ov.as_deref(), Some("claude-3"));
 
@@ -372,11 +375,11 @@ mod tests {
 			..run_create_fixture(mm).await?
 		};
 		let run_id = RunBmc::create(mm, run_c).await?;
-		AirBmc::create_next(mm, run_id, air_for_create(run_id)).await?;
-		AirBmc::create_next(mm, run_id, air_for_create(run_id)).await?;
+		AixcBmc::create_next(mm, run_id, air_for_create(run_id)).await?;
+		AixcBmc::create_next(mm, run_id, air_for_create(run_id)).await?;
 
 		// -- Exec
-		let list = AirBmc::list(mm, None).await?;
+		let list = AixcBmc::list(mm, None).await?;
 
 		// -- Check
 		assert!(list.len() >= 2);
@@ -407,13 +410,13 @@ mod tests {
 		)
 		.await?;
 
-		AirBmc::create_next(mm, run1_id, air_for_create(run1_id)).await?;
-		AirBmc::create_next(mm, run1_id, air_for_create(run1_id)).await?;
-		AirBmc::create_next(mm, run2_id, air_for_create(run2_id)).await?;
+		AixcBmc::create_next(mm, run1_id, air_for_create(run1_id)).await?;
+		AixcBmc::create_next(mm, run1_id, air_for_create(run1_id)).await?;
+		AixcBmc::create_next(mm, run2_id, air_for_create(run2_id)).await?;
 
 		// -- Exec
-		let list1 = AirBmc::list_for_run(mm, run1_id).await?;
-		let list2 = AirBmc::list_for_run(mm, run2_id).await?;
+		let list1 = AixcBmc::list_for_run(mm, run1_id).await?;
+		let list2 = AixcBmc::list_for_run(mm, run2_id).await?;
 
 		// -- Check
 		assert_eq!(list1.len(), 2);
@@ -443,7 +446,7 @@ mod tests {
 		// -- Exec: Create Air
 		let mut air_c = air_for_create(run_id);
 		air_c.space_id = Some(test_space_id);
-		let air_id = AirBmc::create_next(mm, run_id, air_c).await?;
+		let air_id = AixcBmc::create_next(mm, run_id, air_c).await?;
 
 		// -- Check: Create Event
 		let event = loop {
@@ -465,7 +468,7 @@ mod tests {
 			end_state: Some(AirEndState::Success.to_string()),
 			..Default::default()
 		};
-		let _ = AirBmc::update(mm, air_id, update).await?;
+		let _ = AixcBmc::update(mm, air_id, update).await?;
 
 		// -- Check: Update Event
 		let event = loop {
@@ -485,7 +488,7 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "air_bmc_payload_tests.rs"]
-mod payload_tests;
+#[path = "aixc_bmc_payload_tests.rs"]
+mod aixc_bmc_payload_tests;
 
 // endregion: --- Tests

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 /// AI Request
 #[derive(Debug, Clone, Fields, SqliteFromRow, Serialize, Deserialize)]
-pub struct Air {
+pub struct Aixc {
 	pub id: Id,
 
 	pub run_id: Id,

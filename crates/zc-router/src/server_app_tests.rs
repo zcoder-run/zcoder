@@ -8,7 +8,7 @@ use std::time::Duration;
 #[tokio::test]
 async fn test_server_app_control_registration_and_activation() -> Result<()> {
 	// -- Setup & Fixtures
-	let dir = simple_fs::current_dir()?;
+	let dir = std::env::temp_dir();
 	let socket_path = dir.join(format!("zc-router-app-test-{}.sock", std::process::id()));
 	let socket_path: &Path = socket_path.as_ref();
 	let (exec_cmd_tx, _exec_cmd_rx) = zc_common::event_base::new_mpsc_bounded("test_app_exec", 8)?;
@@ -71,7 +71,7 @@ async fn test_server_prompt_acceptance_is_correlated_per_workspace_connection() 
 	// -- Setup & Fixtures
 	use crate::{ExecCmd, ExecReq, submit_prompt};
 
-	let dir = simple_fs::current_dir()?;
+	let dir = std::env::temp_dir();
 	let socket_path = dir.join(format!("zc-router-prompt-test-{}.sock", std::process::id()));
 	let socket_path: &Path = socket_path.as_ref();
 	let space_id = Id::try_from("00000000-0000-0000-0000-000000000001".to_string())?;
