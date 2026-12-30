@@ -3,9 +3,10 @@ use super::assets::AppAssets;
 use super::fmc::SpaceCatalogFmc;
 use super::global::UiPrefsState;
 use super::view::{RootView, SpaceCatalogState};
+use super::win;
 use gpui::{
-	App, AppContext, Bounds, Entity, Global, TitlebarOptions, WindowBounds, WindowHandle, WindowId, WindowOptions,
-	point, px, size,
+	App, AppContext, Entity, Global, TitlebarOptions, WindowBounds, WindowHandle, WindowId, WindowOptions, point, px,
+	size,
 };
 use gpui_component::Root;
 use simple_fs::SPath;
@@ -13,7 +14,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use zc_router::{AppActivateReq, ClientInfo, ClientKind, RouterClient};
 
-const INITIAL_WINDOW: (f32, f32) = (760., 380.); // (width, height)
+const INITIAL_WINDOW: (f32, f32) = (1200., 800.); // (width, height)
 pub(super) const TITLEBAR_H: f32 = 36.;
 
 pub enum ControlEvent {
@@ -157,7 +158,7 @@ fn open_root_window(
 	client: RouterClient,
 ) -> oneshot::Receiver<bool> {
 	let (width, height) = INITIAL_WINDOW;
-	let bounds = Bounds::centered(None, size(px(width), px(height)), app);
+	let (bounds, bounds_store) = win::restore_window_bounds(app, size(px(width), px(height)));
 	let options = WindowOptions {
 		window_bounds: Some(WindowBounds::Windowed(bounds)),
 		titlebar: Some(TitlebarOptions {
@@ -170,7 +171,13 @@ fn open_root_window(
 
 	let (view_tx, view_rx) = oneshot::channel();
 	let open_task = app.open_window(options, move |win, app| {
-		let view = app.new(|cx| RootView::new(io, catalog, space_dir, client, win, cx));
+		let view = app.new(|cx| {
+			let view = RootView::new(io, catalog, space_dir, client, win, cx);
+			if let Some(bounds_store) = bounds_store {
+				bounds_store.track(bounds, win, cx);
+			}
+			view
+		});
 		let _ = view_tx.send((win.window_handle().window_id(), view.clone()));
 		app.new(|cx| gpui_component::Root::new(view, win, cx))
 	});
@@ -182,9 +189,7 @@ fn open_root_window(
 			if let Ok((id, view)) = view_rx.await {
 				cx.update(|app| {
 					if app.windows().iter().any(|window| window.window_id() == id) {
-						app.global_mut::<SpaceWindows>()
-							.0
-							.push(SpaceWindow { id, handle, view });
+						app.global_mut::<SpaceWindows>().0.push(SpaceWindow { id, handle, view });
 						app.activate(true);
 						let _ = opened_tx.send(true);
 					}

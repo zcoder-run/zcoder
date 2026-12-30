@@ -9,6 +9,7 @@ mod global;
 mod support;
 mod theme;
 mod view;
+mod win;
 
 pub use app::{ControlEvent, run_app};
 

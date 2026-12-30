@@ -18,8 +18,11 @@ unwrap_used = "deny"
 expect_used = "deny"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 simple-fs = { workspace = true }
 tokio = { workspace = true }
+toml = "0.9"
+zc-common = { path = "../zc-common" }
 zc-core = { workspace = true }
 zc-router = { workspace = true, features = ["client"] }
 # -- GPUI
