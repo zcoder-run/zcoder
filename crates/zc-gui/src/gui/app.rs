@@ -46,7 +46,7 @@ pub fn run_app(
 		let initial = open_root_window(app, io.clone(), catalog.clone(), space_dir, client);
 		app.spawn(async move |cx| {
 			if !matches!(initial.await, Ok(true)) {
-				let _ = cx.update(|app| app.quit());
+				cx.update(|app| app.quit());
 				return;
 			}
 			while let Some(event) = events.recv().await {
@@ -76,7 +76,7 @@ pub fn run_app(
 						let (done_tx, done_rx) = oneshot::channel();
 						let window_io = io.clone();
 						let window_catalog = catalog.clone();
-						let _ = cx.update(move |app| {
+						cx.update(move |app| {
 							if req.deadline.remaining().is_ok() {
 								let opened = open_root_window(app, window_io, window_catalog, req.space_dir, client);
 								app.spawn(async move |_| {
@@ -88,23 +88,23 @@ pub fn run_app(
 						let _ = done_rx.await;
 					}
 					ControlEvent::Activate(req) => {
-						let _ = cx.update(|app| activate_workspace(app, req));
+						cx.update(|app| activate_workspace(app, req));
 					}
 					ControlEvent::Disconnected => {
-						let _ = cx.update(|app| {
+						cx.update(|app| {
 							catalog_fmc.update(app, WorkspaceCatalogFmc::disconnect);
 							for_each_workspace(app, RootView::disconnect);
 						});
 					}
 					ControlEvent::Reconnected(control) => {
-						let _ = cx.update(|app| {
+						cx.update(|app| {
 							catalog_fmc.update(app, |fmc, cx| fmc.connect(control, &io.runtime, cx));
 							for_each_workspace(app, RootView::restore_workspace);
 						});
 					}
 				}
 			}
-			let _ = cx.update(|app| {
+			cx.update(|app| {
 				catalog_fmc.update(app, WorkspaceCatalogFmc::disconnect);
 				for_each_workspace(app, RootView::disconnect);
 			});
@@ -164,7 +164,7 @@ fn open_root_window(
 	app.spawn(async move |cx| match open_task.await {
 		Ok(handle) => {
 			if let Ok((id, view)) = view_rx.await {
-				let _ = cx.update(|app| {
+				cx.update(|app| {
 					if app.windows().iter().any(|window| window.window_id() == id) {
 						app.global_mut::<WorkspaceWindows>()
 							.0

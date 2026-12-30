@@ -305,9 +305,9 @@ mod uds_tests {
 	async fn test_router_client_workspace_catalog_refresh() -> Result<()> {
 		// -- Setup & Fixtures
 		use crate::{ClientKind, ClientRole, ModelRpcReply, WorkspaceCatalogEntry, workspace_catalog};
-		use zc_core::model::Space;
+		use zc_core::model::{EpochUs, Space};
 
-		let (socket_path, mut watch, mut rpc_rx, model_tx) =
+		let (socket_path, watch, mut rpc_rx, model_tx) =
 			start_server("zc-router-test-workspace-catalog.sock", Arc::new(PathStubResolver)).await?;
 		let info = ClientInfo::from_space_dir("/home/dev/zc-b");
 		let control = RouterClient::uds_with_role(
@@ -324,8 +324,8 @@ mod uds_tests {
 				id,
 				dir: dir.to_string(),
 				label: None,
-				ctime: Default::default(),
-				mtime: Default::default(),
+				ctime: EpochUs::now(),
+				mtime: EpochUs::now(),
 			},
 			is_open: false,
 		};

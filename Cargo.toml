@@ -120,7 +120,6 @@ walkdir = "2"
 zip = { version = "2", default-features = false, features = ["zstd"] }
 # -- Time
 time = { version = "0.3.44", features = ["formatting", "local-offset"]}
-time-tz = {version = "2.0.0", features = ["system"]}
 # -- System
 sysinfo = "0.33"
 arboard = { version = "3", default-features = false }

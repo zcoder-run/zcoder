@@ -79,6 +79,11 @@ async fn run_model_rpc_stub(mut model_rpc_cmd_rx: ModelRpcCmdRx) {
 				};
 				res_tx.send(ModelRpcReply::DbSize(reply));
 			}
+			ModelRpcCmd::WorkspaceCatalog { res_tx } => {
+				res_tx.send(ModelRpcReply::WorkspaceCatalog(Err(ModelRpcError::custom(
+					"workspace catalog is not supported by the TUI test stub",
+				))));
+			}
 		}
 	}
 }

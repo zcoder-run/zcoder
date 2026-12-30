@@ -6,18 +6,20 @@ use super::*;
 fn test_msg_legacy_attach_preserves_payload() -> Result<()> {
 	// -- Setup & Fixtures
 	let info = ClientInfo::from_space_dir("/home/dev/zcoder");
+	let mut expected_payload = [0; 128];
+	let mut actual_payload = [0; 128];
 	let mut expected = vec![5];
-	expected.extend(postcard::to_allocvec(&(
-		info.space_dir.as_str(),
-		info.label.as_deref(),
-	))?);
+	expected.extend_from_slice(postcard::to_slice(
+		&(info.space_dir.as_str(), info.label.as_deref()),
+		&mut expected_payload,
+	)?);
 
 	// -- Exec
-	let actual = postcard::to_allocvec(&RouterMsgData::Attach(info))?;
+	let actual = postcard::to_slice(&RouterMsgData::Attach(info), &mut actual_payload)?;
 	let decoded: RouterMsgData = postcard::from_bytes(&expected)?;
 
 	// -- Check
-	assert_eq!(actual, expected);
+	assert_eq!(&*actual, expected.as_slice());
 	let RouterMsgData::Attach(info) = decoded else {
 		return Err("expected legacy attach".into());
 	};

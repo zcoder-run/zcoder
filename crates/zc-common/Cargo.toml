@@ -23,7 +23,6 @@ bs58 = { workspace = true }
 simple-fs = { workspace = true }
 # -- Time
 time = { workspace = true }
-time-tz = { workspace = true }
 # -- System
 arboard = { workspace = true }
 # -- Others
