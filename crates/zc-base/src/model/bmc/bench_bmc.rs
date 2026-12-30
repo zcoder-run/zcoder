@@ -1,7 +1,54 @@
+use super::space_bmc::publish_space_change;
 use crate::model::db::DbTx;
-use crate::model::{Bench, Id, ModelManager, Result};
+use crate::model::{Bench, EntityAction, EpochUs, Id, ModelManager, Result};
+use rusqlite::params;
+use uuid::Uuid;
 
 pub struct BenchBmc;
+
+/// Workspace-scoped writes.
+impl BenchBmc {
+	/// Creates the next numbered bench without reusing numbers from archived benches.
+	pub async fn create_numbered(mm: &ModelManager, space_id: Id) -> Result<Bench> {
+		let bench = mm
+			.db()
+			.exec_in_blocking_tx(move |tx| {
+				let latest: i64 = tx
+					.exec_returning_as_optional(
+						"SELECT max(CAST(substr(name, 7) AS INTEGER))
+						 FROM bench
+						 WHERE space_id = ?1 AND name GLOB 'bench [1-9]*'
+						 AND substr(name, 7) NOT GLOB '*[^0-9]*'
+						 HAVING count(*) > 0",
+						[space_id],
+					)?
+					.unwrap_or_default();
+				let number = latest.checked_add(1).ok_or("Bench numbering limit reached")?;
+				let id = Id::from(Uuid::now_v7());
+				let now = EpochUs::now();
+				let name = format!("bench {number}");
+				tx.exec(
+					"INSERT INTO bench (id, space_id, ctime, mtime, ltime, name, position)
+					 VALUES (?1, ?2, ?3, ?3, ?3, ?4, ?5)",
+					params![id, space_id, now, name, number],
+				)?;
+				Ok(Bench {
+					id,
+					space_id,
+					ctime: now,
+					mtime: now,
+					ltime: now,
+					name,
+					position: Some(number),
+					archived: None,
+				})
+			})
+			.await?;
+
+		publish_space_change(space_id, EntityAction::Updated);
+		Ok(bench)
+	}
+}
 
 /// Workspace-scoped reads.
 impl BenchBmc {
@@ -55,7 +102,28 @@ mod tests {
 	use super::*;
 	use crate::model::SpaceBmc;
 	use rusqlite::params;
+	use tokio::try_join;
 	use uuid::Uuid;
+
+	#[tokio::test]
+	async fn test_model_bench_bmc_create_numbered() -> Result<()> {
+		// -- Setup & Fixtures
+		let mm = ModelManager::new()?;
+		let space_id = SpaceBmc::get_or_create_by_dir(&mm, "/tmp/zc-test-bench-numbered", None).await?;
+		let other_id = SpaceBmc::get_or_create_by_dir(&mm, "/tmp/zc-test-bench-numbered-other", None).await?;
+
+		// -- Exec
+		let (a, b) = try_join!(BenchBmc::create_numbered(&mm, space_id), BenchBmc::create_numbered(&mm, space_id))?;
+		let other = BenchBmc::create_numbered(&mm, other_id).await?;
+		let active = BenchBmc::list_active(&mm, space_id).await?;
+
+		// -- Check
+		assert_ne!(a.id, b.id);
+		assert_eq!(other.name, "bench 1");
+		assert_eq!(active.iter().map(|bench| bench.name.as_str()).collect::<Vec<_>>(), ["default", "bench 1", "bench 2"]);
+		assert!(active.iter().all(|bench| bench.space_id == space_id));
+		Ok(())
+	}
 
 	#[tokio::test]
 	async fn test_model_bench_bmc_get_default_after_archive() -> Result<()> {

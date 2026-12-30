@@ -82,7 +82,6 @@ zc-tui = { version = "0.0.3", path = "crates/zc-tui" }
 genai = { version = "0.7" }
 aicost = { version = "0.3" }
 udiffx = { version = "0.3", features = ["prompt"]}
-# https://github.com/zcoder-run/rust-aiprog.git
 aiprog = { version = "0.0.7" }
 # -- Async & Events
 tokio = { version = "1", features = ["full"] }

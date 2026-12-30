@@ -107,7 +107,18 @@ async fn run_model_rpc_stub(mut model_rpc_cmd_rx: ModelRpcCmdRx, attached_space_
 				};
 				res_tx.send(ModelRpcReply::BenchListActive(reply));
 			}
-			ModelRpcCmd::RunLatestForBench { space_id, bench_id, res_tx } => {
+			ModelRpcCmd::BenchCreateNumbered { space_id, res_tx } => {
+				let reply = match workspace_model(attached_space_id.or(space_id)) {
+					Ok((mm, space_id)) => BenchBmc::create_numbered(mm, space_id).await.map_err(map_model_err),
+					Err(err) => Err(err),
+				};
+				res_tx.send(ModelRpcReply::BenchCreateNumbered(reply));
+			}
+			ModelRpcCmd::RunLatestForBench {
+				space_id,
+				bench_id,
+				res_tx,
+			} => {
 				let reply = match workspace_model(attached_space_id.or(space_id)) {
 					Ok((mm, space_id)) => RunBmc::latest_for_bench(mm, space_id, bench_id).await.map_err(map_model_err),
 					Err(err) => Err(err),
@@ -119,7 +130,7 @@ async fn run_model_rpc_stub(mut model_rpc_cmd_rx: ModelRpcCmdRx, attached_space_
 }
 
 fn workspace_model(space_id: Option<Id>) -> core::result::Result<(&'static ModelManager, Id), ModelRpcError> {
-	let space_id = space_id.ok_or_else(|| ModelRpcError::custom("bench reads require an attached workspace"))?;
+	let space_id = space_id.ok_or_else(|| ModelRpcError::custom("scoped operations require an attached workspace"))?;
 	Ok((get_model_manager().map_err(map_model_err)?, space_id))
 }
 

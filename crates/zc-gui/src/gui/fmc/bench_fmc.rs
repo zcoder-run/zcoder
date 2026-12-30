@@ -4,7 +4,8 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use zc_core::model::{Bench, EntityType, Id, Run};
 use zc_router::{
-	ExecCmd, ModelRpcResult, RouterClient, RouterMsgData, bench_list_active, run_latest_for_bench, submit_prompt,
+	ExecCmd, ModelRpcResult, RouterClient, RouterMsgData, bench_create_numbered, bench_list_active, run_latest_for_bench,
+	submit_prompt,
 };
 
 pub(in crate::gui) struct BenchFmc {
@@ -74,11 +75,19 @@ impl BenchFmc {
 /// Workspace RPCs.
 impl BenchFmc {
 	pub(in crate::gui) fn list_active(&self, app: &App) -> Option<Task<BenchRpcResult<Vec<Bench>>>> {
-		self.request(app, async |client| bench_list_active(&client).await)
+		self.request(app, "Could not load benches in time.", async |client| bench_list_active(&client).await)
+	}
+
+	pub(in crate::gui) fn create_numbered(&self, app: &App) -> Option<Task<BenchRpcResult<Bench>>> {
+		self.request(app, "Creation timed out. Check the bench list before trying again.", async |client| {
+			bench_create_numbered(&client).await
+		})
 	}
 
 	pub(in crate::gui) fn latest(&self, bench_id: Id, app: &App) -> Option<Task<BenchRpcResult<Option<Run>>>> {
-		self.request(app, async move |client| run_latest_for_bench(&client, bench_id).await)
+		self.request(app, "Could not load the latest run in time.", async move |client| {
+			run_latest_for_bench(&client, bench_id).await
+		})
 	}
 
 	pub(in crate::gui) fn submit(
@@ -91,9 +100,13 @@ impl BenchFmc {
 		if self.client.as_ref()?.space_id() != Some(space_id) {
 			return None;
 		}
-		self.request(app, async move |client| {
-			submit_prompt(&client, ExecCmd::RunPromptForBench { space_id, bench_id, prompt }).await
-		})
+		self.request(
+			app,
+			"Request timed out. Check the latest result before retrying a prompt.",
+			async move |client| {
+				submit_prompt(&client, ExecCmd::RunPromptForBench { space_id, bench_id, prompt }).await
+			},
+		)
 	}
 }
 
@@ -104,7 +117,7 @@ impl EventEmitter<BenchEvent> for BenchFmc {}
 
 /// Tokio execution and GPUI reply delivery.
 impl BenchFmc {
-	fn request<T, F, Fut>(&self, app: &App, rpc: F) -> Option<Task<BenchRpcResult<T>>>
+	fn request<T, F, Fut>(&self, app: &App, timeout_message: &'static str, rpc: F) -> Option<Task<BenchRpcResult<T>>>
 	where
 		T: Send + 'static,
 		F: FnOnce(RouterClient) -> Fut + Send + 'static,
@@ -117,7 +130,7 @@ impl BenchFmc {
 		Some(app.background_spawn(async move {
 			match job.await {
 				Ok(Ok(reply)) => reply.map_err(|err| err.to_string()),
-				Ok(Err(_)) => Err("Request timed out. Check the latest result before retrying a prompt.".into()),
+				Ok(Err(_)) => Err(timeout_message.into()),
 				Err(err) => Err(err.to_string()),
 			}
 		}))

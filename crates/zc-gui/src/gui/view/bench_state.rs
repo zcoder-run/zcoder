@@ -17,6 +17,8 @@ pub(super) struct BenchState {
 	run_metrics_tick: Option<Task<()>>,
 	catalog: Refresh,
 	latest: Refresh,
+	creation: Option<Task<()>>,
+	create_error: Option<String>,
 	submission: Option<Task<()>>,
 	submit_error: Option<String>,
 	_subscription: Subscription,
@@ -47,6 +49,8 @@ impl BenchState {
 			run_metrics_tick: None,
 			catalog: Refresh::default(),
 			latest: Refresh::default(),
+			creation: None,
+			create_error: None,
 			submission: None,
 			submit_error: None,
 			_subscription: subscription,
@@ -77,6 +81,8 @@ impl BenchState {
 		self.run_metrics_tick = None;
 		self.catalog = Refresh::default();
 		self.latest = Refresh::default();
+		self.creation = None;
+		self.create_error = None;
 		self.submission = None;
 		self.submit_error = None;
 		cx.notify();
@@ -90,6 +96,35 @@ impl BenchState {
 
 	pub(super) fn retry(&mut self, cx: &mut Context<Self>) {
 		self.refresh_catalog(cx);
+	}
+
+	pub(super) fn create_bench(&mut self, cx: &mut Context<Self>) {
+		if !self.can_create_bench() {
+			return;
+		}
+		let Some(reply) = self.fmc.read(cx).create_numbered(cx) else {
+			return;
+		};
+		self.create_error = None;
+		self.creation = Some(cx.spawn(async move |state, cx| {
+			let reply = reply.await;
+			let _ = state.update(cx, |this, cx| {
+				this.creation = None;
+				match reply {
+					Ok(bench) => {
+						let id = bench.id;
+						if !this.benches.iter().any(|cached| cached.id == id) {
+							this.benches.push(bench);
+						}
+						this.change_selection(Some(id), cx);
+					}
+					Err(err) => this.create_error = Some(err),
+				}
+				this.refresh_catalog(cx);
+				cx.notify();
+			});
+		}));
+		cx.notify();
 	}
 
 	pub(super) fn submit(&mut self, draft: String, cx: &mut Context<Self>) {
@@ -165,6 +200,14 @@ impl BenchState {
 
 	pub(super) fn submit_error(&self) -> Option<&str> {
 		self.submit_error.as_deref()
+	}
+
+	pub(super) fn create_error(&self) -> Option<&str> {
+		self.create_error.as_deref()
+	}
+
+	pub(super) fn can_create_bench(&self) -> bool {
+		self.connected && self.creation.is_none()
 	}
 
 	pub(super) fn can_submit(&self) -> bool {

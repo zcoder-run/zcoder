@@ -154,7 +154,7 @@ fn insert_default_bench(tx: &DbTx<'_>, space_id: Id, now: EpochUs) -> Result<Id>
 	Ok(id)
 }
 
-fn publish_space_change(space_id: Id, action: EntityAction) {
+pub(super) fn publish_space_change(space_id: Id, action: EntityAction) {
 	get_model_bus().publish(ModelChangeEvent::new(
 		EntityType::Space,
 		action,

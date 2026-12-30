@@ -40,11 +40,11 @@ impl Render for SpaceNavView {
 			.flex_none()
 			.flex()
 			.flex_col()
-			.pt(px(TITLEBAR_H))
 			// -- Style
 			.bg(colors.bkg)
 			.text_color(colors.txt_row)
 			// -- Content
+			.child(self.div_nav_header(state, cx))
 			.child(
 				div()
 					// -- Identity
@@ -59,6 +59,7 @@ impl Render for SpaceNavView {
 					.overflow_y_scroll()
 					// -- Content
 					.children(status)
+					.children(state.create_error().map(str::to_owned))
 					.children(state.benches().iter().map(|bench| self.div_bench_row(bench, state, cx))),
 			)
 	}
@@ -66,6 +67,47 @@ impl Render for SpaceNavView {
 
 /// Sub Divs
 impl SpaceNavView {
+	fn div_nav_header(&self, state: &BenchState, cx: &Context<Self>) -> impl IntoElement {
+		let colors = cx.global::<ThemeColors>();
+		let enabled = state.can_create_bench();
+		let hover = colors.side_bar.bkg_hover;
+		let button = div()
+			// -- Identity
+			.id("create-bench")
+			// -- Layout
+			.size(px(22.))
+			.flex()
+			.items_center()
+			.justify_center()
+			// -- Style
+			.rounded_full()
+			.bg(colors.side_bar.bkg_selected_row)
+			.text_color(if enabled { colors.base.ico_default } else { colors.base.ico_disabled })
+			// -- Content
+			.child("+");
+		let button = if enabled {
+			button
+				.cursor_pointer()
+				// -- Behavior
+				.hover(move |style| style.bg(hover))
+				.on_click(cx.listener(|this, _, _, cx| {
+					this.benches.update(cx, BenchState::create_bench);
+				}))
+		} else {
+			button
+		};
+		div()
+			// -- Layout
+			.h(px(TITLEBAR_H))
+			.flex_none()
+			.flex()
+			.items_center()
+			.justify_end()
+			.pr_3()
+			// -- Content
+			.child(button)
+	}
+
 	fn div_bench_row(&self, bench: &Bench, state: &BenchState, cx: &Context<Self>) -> impl IntoElement {
 		let id = bench.id;
 		let selected = state.selected() == Some(id);

@@ -73,6 +73,13 @@ async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
 			};
 			res_tx.send(ModelRpcReply::BenchListActive(reply));
 		}
+		ModelRpcCmd::BenchCreateNumbered { space_id, res_tx } => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => BenchBmc::create_numbered(mm, space_id).await.map_err(map_model_err),
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::BenchCreateNumbered(reply));
+		}
 		ModelRpcCmd::RunLatestForBench {
 			space_id,
 			bench_id,
@@ -110,7 +117,7 @@ fn model_manager() -> ModelRpcResult<&'static ModelManager> {
 }
 
 fn workspace_model(space_id: Option<Id>) -> ModelRpcResult<(&'static ModelManager, Id)> {
-	let space_id = space_id.ok_or_else(|| ModelRpcError::custom("scoped reads require an attached workspace"))?;
+	let space_id = space_id.ok_or_else(|| ModelRpcError::custom("scoped operations require an attached workspace"))?;
 	Ok((model_manager()?, space_id))
 }
 

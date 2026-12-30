@@ -30,6 +30,7 @@ pub enum ModelRpcReq {
 	BenchGetDefault,
 	BenchListActive,
 	RunLatestForBench { bench_id: Id },
+	BenchCreateNumbered,
 }
 
 impl ModelRpcReq {
@@ -49,6 +50,7 @@ impl ModelRpcReq {
 			ModelRpcReq::BenchGetDefault => ModelRpcCmd::BenchGetDefault { space_id, res_tx },
 			ModelRpcReq::BenchListActive => ModelRpcCmd::BenchListActive { space_id, res_tx },
 			ModelRpcReq::RunLatestForBench { bench_id } => ModelRpcCmd::RunLatestForBench { space_id, bench_id, res_tx },
+			ModelRpcReq::BenchCreateNumbered => ModelRpcCmd::BenchCreateNumbered { space_id, res_tx },
 		}
 	}
 }
@@ -108,6 +110,11 @@ pub enum ModelRpcCmd {
 		bench_id: Id,
 		res_tx: OnceTx<ModelRpcReply>,
 	},
+
+	BenchCreateNumbered {
+		space_id: Option<Id>,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
 }
 
 /// Reply payload returned for a [`ModelRpcCmd`].
@@ -127,6 +134,7 @@ pub enum ModelRpcReply {
 	BenchListActive(ModelRpcResult<Vec<Bench>>),
 	RunLatestForBench(ModelRpcResult<Option<Run>>),
 	PromptAccepted(ModelRpcResult<Id>),
+	BenchCreateNumbered(ModelRpcResult<Bench>),
 }
 
 /// A persisted workspace and its attachment status at the time of the reply.
@@ -239,6 +247,15 @@ pub async fn bench_list_active(client: &RouterClient) -> ModelRpcResult<Vec<Benc
 	match request(client, ModelRpcReq::BenchListActive, res_tx, res_rx).await? {
 		ModelRpcReply::BenchListActive(reply) => reply,
 		_ => Err(ModelRpcError::custom("unexpected reply for bench_list_active")),
+	}
+}
+
+/// Creates a numbered bench in the workspace assigned to this connection.
+pub async fn bench_create_numbered(client: &RouterClient) -> ModelRpcResult<Bench> {
+	let (res_tx, res_rx) = new_once("model_rpc_bench_create_numbered");
+	match request(client, ModelRpcReq::BenchCreateNumbered, res_tx, res_rx).await? {
+		ModelRpcReply::BenchCreateNumbered(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for bench_create_numbered")),
 	}
 }
 
