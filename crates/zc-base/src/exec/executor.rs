@@ -6,6 +6,7 @@ use crate::model::{
 use crate::prompts;
 use genai::chat::{ChatMessage, ChatRequest};
 use simple_fs::SPath;
+use udiffx::SecurityPolicy;
 use value_ext::JsonValueExt;
 use zc_common::event_base::new_mpsc_bounded;
 use zc_core::exec::{ExecCmd, ExecCmdRx, ExecCmdTx, ExecEvent, ExecEventRx, ExecEventTx, ExecReq};
@@ -22,7 +23,6 @@ struct ExecutorInner {
 	genai_client: genai::Client,
 	base_chat_req: ChatRequest,
 	space_dir: SPath,
-	base_dir: Option<SPath>,
 	model: Option<String>,
 	config_manager: ConfigManager,
 	script_engine: aiprog::ScriptEngine,
@@ -31,7 +31,6 @@ struct ExecutorInner {
 #[derive(Debug, Clone)]
 pub struct ExecutorConfig {
 	space_dir: SPath,
-	base_dir: Option<SPath>,
 	zbase_dir: Option<SPath>,
 	model: Option<String>,
 }
@@ -41,7 +40,6 @@ impl Default for ExecutorConfig {
 		let space_dir = simple_fs::current_dir().unwrap_or_else(|_| SPath::from("."));
 		Self {
 			space_dir,
-			base_dir: None,
 			zbase_dir: None,
 			model: None,
 		}
@@ -54,8 +52,8 @@ impl ExecutorConfig {
 		self
 	}
 
-	pub fn with_base_dir(mut self, base_dir: impl Into<SPath>) -> Self {
-		self.base_dir = Some(base_dir.into());
+	/// Retained for compatibility. Prompt runs use the registered workspace directory.
+	pub fn with_base_dir(self, _base_dir: impl Into<SPath>) -> Self {
 		self
 	}
 
@@ -100,7 +98,6 @@ impl Executor {
 					genai_client: genai::Client::new()?,
 					base_chat_req,
 					space_dir: config.space_dir,
-					base_dir: config.base_dir,
 					model: config.model,
 					config_manager,
 					script_engine,
@@ -118,11 +115,11 @@ impl Executor {
 
 		while let Ok(action) = action_rx.recv().await {
 			let ExecReq {
-				space_id,
+				space_id: assigned_space_id,
 				cmd,
 				accepted,
 			} = action;
-			let run = inner.create_prompt_run(mm, space_id, cmd).await;
+			let run = inner.create_prompt_run(mm, assigned_space_id, cmd).await;
 			match run {
 				Ok((space_id, run_id, prompt)) => {
 					accepted.send(Ok(run_id));
@@ -175,6 +172,16 @@ impl ExecutorInner {
 		Ok((space_id, run_id, prompt))
 	}
 
+	async fn resolve_run_scope(&self, mm: &ModelManager, space_id: Id) -> Result<(SPath, String)> {
+		let space = SpaceBmc::get(mm, space_id).await?;
+		let base_dir = SPath::from(space.dir);
+		let _ = zc_asset::update_space_dir(&base_dir);
+		let active_config = self.config_manager.resolve_for_space_dir(space_id, &base_dir)?;
+		let model_ref = self.model.as_deref().unwrap_or(active_config.maestro_model());
+		let resolved_model = active_config.get_model(model_ref)?;
+		Ok((base_dir, resolved_model))
+	}
+
 	async fn handle_run_prompt(
 		&self,
 		mm: &'static ModelManager,
@@ -189,51 +196,13 @@ impl ExecutorInner {
 		let script_engine = self.script_engine.clone();
 
 		// -- Resolve workspace directory and config dynamically
-		let req_space_dir = match crate::model::SpaceBmc::get(mm, space_id).await {
-			Ok(space) => {
-				let space_dir = SPath::from(space.dir);
-				let _ = zc_asset::update_space_dir(&space_dir);
-				space_dir
-			}
-			Err(_) => {
-				tracing::warn!("unknown space_id '{space_id}', falling back to default space_dir");
-				self.space_dir.clone()
-			}
-		};
-
-		let active_config = self
-			.config_manager
-			.resolve_for_space(mm, Some(space_id))
-			.await
-			.unwrap_or_else(|e| {
-				tracing::warn!("failed to resolve space config for space_id {space_id}: {e}");
-				self.config_manager.get_config()
-			});
-
-		let model_ref = self.model.as_deref().unwrap_or(active_config.maestro_model());
-		let resolved_model = active_config.get_model(model_ref);
-
-		let base_dir = if let Some(base_dir) = &self.base_dir {
-			if base_dir.is_absolute() {
-				base_dir.clone()
-			} else {
-				req_space_dir.join(base_dir)
-			}
-		} else if let Some(config_working_dir) = active_config.space_dir() {
-			if config_working_dir.is_absolute() {
-				config_working_dir.clone()
-			} else {
-				req_space_dir.join(config_working_dir)
-			}
-		} else {
-			req_space_dir.clone()
-		};
+		let run_scope = self.resolve_run_scope(mm, space_id).await;
 
 		// Use an async block with an explicit type annotation
 		let block_result: Result<()> = async move {
 			// -- Send RunStart
 			let _ = status_tx.send(ExecEvent::RunStart(run_id)).await;
-			let resolved_model = resolved_model?;
+			let (base_dir, resolved_model) = run_scope?;
 
 			// -- TODO: Load previous context from prog
 
@@ -267,7 +236,14 @@ impl ExecutorInner {
 			// -- Process UDIFFX
 			let (file_changes, other_content) = udiffx::extract_file_changes(&ai_response, true)?;
 			// TODO: need to give the custom security policy
-			let _change_statuses = udiffx::apply_file_changes(&base_dir, file_changes, None)?;
+			let policy = SecurityPolicy::from_writable_dirs([base_dir.clone()]);
+			let _change_statuses = udiffx::apply_file_changes(&base_dir, file_changes, policy).inspect_err(|err| {
+				tracing::warn!(
+					"UDIFFX application failed for run {run_id}, workspace {space_id}, base dir {base_dir}
+
+				 {err}",
+				);
+			})?;
 			let raw_answer = other_content.unwrap_or_default();
 
 			// -- Process AIPROG
@@ -277,9 +253,12 @@ impl ExecutorInner {
 				// -- Creating the RunningContext
 				let mut running_context = aiprog::RunningContext::default();
 				// DirContext
-				if let Ok(dir_ctx) = create_dir_context(&base_dir) {
-					running_context.insert(dir_ctx);
-				}
+				running_context.insert(create_dir_context(&base_dir).inspect_err(|err| {
+					tracing::warn!(
+						"AIPROG directory context failed for run {run_id}, workspace {space_id}, base dir {}: {err}",
+						base_dir.as_str()
+					);
+				})?);
 				// AiContext
 				running_context.insert(
 					aiprog::AiContext::default()
@@ -287,7 +266,15 @@ impl ExecutorInner {
 						.with_default_model(resolved_model.clone()),
 				);
 
-				let outcome_text = run_lua_script(&script_engine, &lua_script, running_context).await?;
+				let outcome_text =
+					run_lua_script(&script_engine, &lua_script, running_context)
+						.await
+						.inspect_err(|err| {
+							tracing::warn!(
+								"AIPROG execution failed for run {run_id}, workspace {space_id}, base dir {}: {err}",
+								base_dir.as_str()
+							);
+						})?;
 
 				if !answer.trim().is_empty() {
 					answer.push_str("\n\n");
@@ -413,6 +400,48 @@ fn format_lua_outcome_error(err: &aiprog::Error) -> String {
 mod tests {
 	use super::*;
 	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
+
+	#[tokio::test]
+	async fn test_exec_resolve_run_scope_after_workspace_switch() -> Result<()> {
+		// -- Setup & Fixtures
+		let root =
+			SPath::from_std_path_buf(std::env::temp_dir().join(format!("zc_exec_scope_{}", uuid::Uuid::new_v4())))?;
+		let old_space = root.join("old-space");
+		let new_space = root.join("new-space");
+		simple_fs::ensure_dir(&old_space)?;
+		simple_fs::ensure_dir(&new_space)?;
+		let mm = get_model_manager()?;
+		let old_id = SpaceBmc::get_or_create_by_dir(mm, old_space.as_str(), None).await?;
+		let new_id = SpaceBmc::get_or_create_by_dir(mm, new_space.as_str(), None).await?;
+		let zbase_dir = root.join("zbase");
+		let config = ExecutorConfig::default()
+			.with_space_dir(old_space.clone())
+			.with_base_dir(old_space)
+			.with_zbase_dir(zbase_dir.clone());
+		let (executor, _tx, _rx) = Executor::new(config)?;
+		std::fs::write(
+			zbase_dir.join("config-user.toml"),
+			"[workspace]\nworking_dir = \"stale-dir\"\n",
+		)?;
+
+		// -- Exec & Check
+		let (legacy_id, _, _) = executor
+			.inner
+			.create_prompt_run(mm, Id::default(), ExecCmd::RunPrompt("first workspace".into()))
+			.await?;
+		assert_eq!(legacy_id, old_id);
+		let (attached_id, _, _) = executor
+			.inner
+			.create_prompt_run(mm, new_id, ExecCmd::RunPrompt("second workspace".into()))
+			.await?;
+		assert_eq!(attached_id, new_id);
+		for space_id in [legacy_id, attached_id] {
+			let (base_dir, _) = executor.inner.resolve_run_scope(mm, space_id).await?;
+			assert_eq!(base_dir, SPath::from(SpaceBmc::get(mm, space_id).await?.dir));
+		}
+		std::fs::remove_dir_all(&root)?;
+		Ok(())
+	}
 
 	#[test]
 	fn test_exec_extract_aiprog_scripts_simple() -> Result<()> {

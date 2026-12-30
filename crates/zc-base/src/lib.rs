@@ -30,7 +30,6 @@ use zc_router::{
 #[derive(Debug, Clone)]
 pub struct ZcBaseConfig {
 	space_dir: SPath,
-	base_dir: Option<SPath>,
 	model: Option<String>,
 }
 
@@ -39,7 +38,6 @@ impl Default for ZcBaseConfig {
 		let space_dir = simple_fs::current_dir().unwrap_or_else(|_| SPath::from("."));
 		Self {
 			space_dir,
-			base_dir: None,
 			model: None,
 		}
 	}
@@ -51,8 +49,8 @@ impl ZcBaseConfig {
 		self
 	}
 
-	pub fn with_base_dir(mut self, base_dir: impl Into<SPath>) -> Self {
-		self.base_dir = Some(base_dir.into());
+	/// Retained for compatibility. Prompt runs use the registered workspace directory.
+	pub fn with_base_dir(self, _base_dir: impl Into<SPath>) -> Self {
 		self
 	}
 
@@ -63,9 +61,6 @@ impl ZcBaseConfig {
 
 	fn into_executor_config(self) -> ExecutorConfig {
 		let mut executor_config = ExecutorConfig::default().with_space_dir(self.space_dir);
-		if let Some(base_dir) = self.base_dir {
-			executor_config = executor_config.with_base_dir(base_dir);
-		}
 		if let Some(model) = self.model {
 			executor_config = executor_config.with_model(model);
 		}
