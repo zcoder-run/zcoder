@@ -12,6 +12,17 @@ use std::path::{Component, Path};
 pub struct ClientInfo {
 	pub space_dir: String,
 	pub label: Option<String>,
+	#[serde(default)]
+	pub kind: ClientKind,
+}
+
+/// Identifies the frontend independently of the role of a particular connection.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClientKind {
+	#[default]
+	Tui,
+	App,
+	Cli,
 }
 
 // endregion: --- Types
@@ -24,7 +35,11 @@ impl ClientInfo {
 	pub fn from_space_dir(space_dir: impl Into<String>) -> Self {
 		let space_dir = space_dir.into();
 		let label = label_from_dir(&space_dir);
-		Self { space_dir, label }
+		Self {
+			space_dir,
+			label,
+			kind: ClientKind::default(),
+		}
 	}
 
 	/// Sets an explicit label, replacing the derived one.
@@ -32,11 +47,45 @@ impl ClientInfo {
 		self.label = Some(label.into());
 		self
 	}
+
+	pub fn with_kind(mut self, kind: ClientKind) -> Self {
+		self.kind = kind;
+		self
+	}
 }
 
 // endregion: --- ClientInfo Constructors
 
 // region:    --- Support
+
+pub(crate) mod legacy_attach_serde {
+	use super::{ClientInfo, ClientKind};
+	use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+	// Postcard structs are positional. The original attach must retain exactly two fields.
+	#[derive(Serialize, Deserialize)]
+	struct LegacyAttach<'a> {
+		space_dir: std::borrow::Cow<'a, str>,
+		label: Option<std::borrow::Cow<'a, str>>,
+	}
+
+	pub fn serialize<S: Serializer>(info: &ClientInfo, serializer: S) -> Result<S::Ok, S::Error> {
+		LegacyAttach {
+			space_dir: info.space_dir.as_str().into(),
+			label: info.label.as_deref().map(Into::into),
+		}
+		.serialize(serializer)
+	}
+
+	pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ClientInfo, D::Error> {
+		let legacy = LegacyAttach::deserialize(deserializer)?;
+		Ok(ClientInfo {
+			space_dir: legacy.space_dir.into_owned(),
+			label: legacy.label.map(std::borrow::Cow::into_owned),
+			kind: ClientKind::Tui,
+		})
+	}
+}
 
 /// Derives the display label from the last two path components of a directory.
 fn label_from_dir(space_dir: &str) -> Option<String> {

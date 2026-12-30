@@ -1,3 +1,4 @@
+use crate::app_launch::run_app_open;
 use crate::Result;
 use simple_fs::SPath;
 use zc_base::{BaseParts, ZcBaseConfig, start_base_parts};
@@ -31,17 +32,19 @@ pub async fn run_base_cmd() -> Result<()> {
 		exec_event_rx,
 	} = start_base_parts(base_config)?;
 
-	let server = RouterServer::bind(
+	let mut server = RouterServer::bind(
 		&sock_path,
 		exec_cmd_tx,
 		model_rpc_cmd_tx,
-		space_resolver,
+		space_resolver.clone(),
 		model_change_rx,
 		exec_event_rx,
 	)
 	.await?;
 
 	let conn_watch = server.conn_watch();
+	let (app_open_rx, app_control) = server.enable_app_open()?;
+	let app_open = run_app_open(app_open_rx, app_control, space_resolver, &sock_path, &zbase_dir);
 
 	let server_task = tokio::spawn(async move {
 		if let Err(err) = server.run().await {
@@ -59,6 +62,9 @@ pub async fn run_base_cmd() -> Result<()> {
 		}
 		_ = run_idle_monitor(conn_watch) => {
 			tracing::info!("idle monitor triggered shutdown");
+		}
+		() = app_open => {
+			tracing::error!("app-open coordinator stopped");
 		}
 		_ = tokio::signal::ctrl_c() => {
 			tracing::info!("received SIGINT (Ctrl-C), shutting down");

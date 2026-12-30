@@ -4,7 +4,7 @@ use derive_more::Display;
 use serde::{Deserialize, Serialize};
 use zc_common::MsgId;
 use zc_common::event_base::{OnceRx, OnceTx, new_once};
-use zc_core::model::{Air, Id, ListAirOptions, ListRunOptions, Run};
+use zc_core::model::{Air, Id, ListAirOptions, ListRunOptions, Run, Space};
 
 // region:    --- Types
 
@@ -26,6 +26,7 @@ pub enum ModelRpcReq {
 		options: ListAirOptions,
 	},
 	DbSize,
+	WorkspaceCatalog,
 }
 
 impl ModelRpcReq {
@@ -37,6 +38,7 @@ impl ModelRpcReq {
 			ModelRpcReq::AirGet { id } => ModelRpcCmd::AirGet { id, res_tx },
 			ModelRpcReq::AirList { options } => ModelRpcCmd::AirList { options, res_tx },
 			ModelRpcReq::DbSize => ModelRpcCmd::DbSize { res_tx },
+			ModelRpcReq::WorkspaceCatalog => ModelRpcCmd::WorkspaceCatalog { res_tx },
 		}
 	}
 }
@@ -76,6 +78,10 @@ pub enum ModelRpcCmd {
 	DbSize {
 		res_tx: OnceTx<ModelRpcReply>,
 	},
+
+	WorkspaceCatalog {
+		res_tx: OnceTx<ModelRpcReply>,
+	},
 }
 
 /// Reply payload returned for a [`ModelRpcCmd`].
@@ -90,6 +96,14 @@ pub enum ModelRpcReply {
 	Air(ModelRpcResult<Option<Air>>),
 	AirList(ModelRpcResult<Vec<Air>>),
 	DbSize(ModelRpcResult<i64>),
+	WorkspaceCatalog(ModelRpcResult<Vec<WorkspaceCatalogEntry>>),
+}
+
+/// A persisted workspace and its attachment status at the time of the reply.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceCatalogEntry {
+	pub space: Space,
+	pub is_open: bool,
 }
 
 /// Error carried by a [`ModelRpcReply`] variant.
@@ -168,6 +182,15 @@ pub async fn db_size(client: &RouterClient) -> ModelRpcResult<i64> {
 	match request(client, req, res_tx, res_rx).await? {
 		ModelRpcReply::DbSize(reply) => reply,
 		_ => Err(ModelRpcError::custom("unexpected reply for db_size")),
+	}
+}
+
+/// Lists known workspaces, open first and ordered by directory within each group.
+pub async fn workspace_catalog(client: &RouterClient) -> ModelRpcResult<Vec<WorkspaceCatalogEntry>> {
+	let (res_tx, res_rx) = new_once("model_rpc_workspace_catalog");
+	match request(client, ModelRpcReq::WorkspaceCatalog, res_tx, res_rx).await? {
+		ModelRpcReply::WorkspaceCatalog(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for workspace_catalog")),
 	}
 }
 

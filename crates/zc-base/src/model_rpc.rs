@@ -1,5 +1,5 @@
-use crate::model::{AirBmc, ModelManager, RunBmc, get_model_manager};
-use zc_router::{ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, ModelRpcResult};
+use crate::model::{AirBmc, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager};
+use zc_router::{ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, ModelRpcResult, WorkspaceCatalogEntry};
 
 // region:    --- Model RPC Handler
 
@@ -54,7 +54,32 @@ async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
 			};
 			res_tx.send(ModelRpcReply::DbSize(reply));
 		}
+		ModelRpcCmd::WorkspaceCatalog { res_tx } => {
+			let reply = match model_manager() {
+				Ok(mm) => load_workspace_catalog(mm).await,
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::WorkspaceCatalog(reply));
+		}
 	}
+}
+
+async fn load_workspace_catalog(mm: &ModelManager) -> ModelRpcResult<Vec<WorkspaceCatalogEntry>> {
+	const PAGE_SIZE: i64 = 100;
+	let mut offset = 0;
+	let mut entries = Vec::new();
+	loop {
+		let mut options = ListSpaceOptions::default().with_offset(offset).with_limit(PAGE_SIZE);
+		options.order_bys = Some("id asc".into());
+		let spaces = SpaceBmc::list(mm, Some(options)).await.map_err(map_model_err)?;
+		if spaces.is_empty() {
+			break;
+		}
+		offset += spaces.len() as i64;
+		entries.extend(spaces.into_iter().map(|space| WorkspaceCatalogEntry { space, is_open: false }));
+	}
+	entries.sort_by(|a, b| a.space.dir.cmp(&b.space.dir));
+	Ok(entries)
 }
 
 fn model_manager() -> ModelRpcResult<&'static ModelManager> {

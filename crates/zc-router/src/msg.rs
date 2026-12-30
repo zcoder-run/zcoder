@@ -1,4 +1,5 @@
-use crate::client_info::ClientInfo;
+use crate::app_control::{AppActivateReq, AppOpenReq, AppOpenResult, ClientRole};
+use crate::client_info::{ClientInfo, legacy_attach_serde};
 use crate::exec::ExecCmd;
 use crate::exec_event::ExecEvent;
 use crate::model_change::ModelChangeEvent;
@@ -27,9 +28,19 @@ pub enum RouterMsgData {
 	ModelChange(ModelChangeEvent),
 	Exec(ExecCmd),
 	ExecEvent(ExecEvent),
-	Attach(ClientInfo),
+	Attach(#[serde(with = "legacy_attach_serde")] ClientInfo),
 	AttachOk(Id),
 	AttachErr(String),
+	AttachRole {
+		version: u16,
+		role: ClientRole,
+		info: ClientInfo,
+	},
+	AppOpen(AppOpenReq),
+	AppOpenOk(AppOpenResult),
+	AppOpenErr(String),
+	AppActivate(AppActivateReq),
+	WorkspaceCatalogChanged,
 }
 
 // endregion: --- Types
@@ -70,80 +81,7 @@ pub fn new_router_msg_channel() -> (RouterMsgTx, RouterMsgRx) {
 // region:    --- Tests
 
 #[cfg(test)]
-mod tests {
-	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
-
-	use super::*;
-
-	#[test]
-	fn test_msg_router_msg_construct() -> Result<()> {
-		// -- Exec
-		let msg = RouterMsg {
-			msg_id: MsgId::new(7),
-			space_id: Id::default(),
-			data: RouterMsgData::Exec(ExecCmd::RunPrompt("hello".to_string())),
-		};
-
-		// -- Check
-		assert_eq!(msg.msg_id.as_u64(), 7);
-		assert!(matches!(msg.data, RouterMsgData::Exec(_)));
-
-		Ok(())
-	}
-
-	#[test]
-	fn test_msg_router_msg_serde_roundtrip() -> Result<()> {
-		let msg = RouterMsg {
-			msg_id: MsgId::new(42),
-			space_id: Id::default(),
-			data: RouterMsgData::ModelRpcReq(ModelRpcReq::DbSize),
-		};
-		let json = serde_json::to_string(&msg)?;
-		let back: RouterMsg = serde_json::from_str(&json)?;
-		assert_eq!(back.msg_id.as_u64(), 42);
-		assert!(matches!(back.data, RouterMsgData::ModelRpcReq(ModelRpcReq::DbSize)));
-		Ok(())
-	}
-
-	#[test]
-	fn test_msg_attach_envelope_serde_roundtrip() -> Result<()> {
-		// -- Attach
-		let attach = RouterMsg {
-			msg_id: MsgId::new(1),
-			space_id: Id::default(),
-			data: RouterMsgData::Attach(ClientInfo::from_space_dir("/home/dev/zcoder")),
-		};
-		let json = serde_json::to_string(&attach)?;
-		let back: RouterMsg = serde_json::from_str(&json)?;
-		match back.data {
-			RouterMsgData::Attach(info) => {
-				assert_eq!(info.space_dir, "/home/dev/zcoder");
-				assert_eq!(info.label.as_deref(), Some("dev/zcoder"));
-			}
-			_ => panic!("unexpected deserialized variant"),
-		}
-
-		// -- AttachOk
-		let assigned = Id::try_from("00000000-0000-0000-0000-000000000007".to_string())?;
-		let attach_ok = RouterMsg::new(RouterMsgData::AttachOk(assigned));
-		let json = serde_json::to_string(&attach_ok)?;
-		let back: RouterMsg = serde_json::from_str(&json)?;
-		match back.data {
-			RouterMsgData::AttachOk(id) => assert_eq!(id, assigned),
-			_ => panic!("unexpected deserialized variant"),
-		}
-
-		// -- AttachErr
-		let attach_err = RouterMsg::new(RouterMsgData::AttachErr("attach failed".to_string()));
-		let json = serde_json::to_string(&attach_err)?;
-		let back: RouterMsg = serde_json::from_str(&json)?;
-		match back.data {
-			RouterMsgData::AttachErr(message) => assert_eq!(message, "attach failed"),
-			_ => panic!("unexpected deserialized variant"),
-		}
-
-		Ok(())
-	}
-}
+#[path = "msg_tests.rs"]
+mod tests;
 
 // endregion: --- Tests

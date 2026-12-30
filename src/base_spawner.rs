@@ -2,7 +2,7 @@
 
 use crate::{Error, Result};
 use std::path::Path;
-use zc_router::{ClientInfo, RouterClient};
+use zc_router::{ClientInfo, ClientRole, RouterClient};
 
 // endregion: --- Modules
 
@@ -37,8 +37,16 @@ pub async fn spawn_base_detached() -> Result<()> {
 
 /// Connects to a running base daemon or spawns a new fully detached base instance.
 pub async fn connect_or_spawn(socket_path: impl AsRef<Path>, client_info: ClientInfo) -> Result<RouterClient> {
+	connect_role_or_spawn(socket_path, client_info, ClientRole::Workspace).await
+}
+
+pub async fn connect_role_or_spawn(
+	socket_path: impl AsRef<Path>,
+	client_info: ClientInfo,
+	role: ClientRole,
+) -> Result<RouterClient> {
 	let socket_path = socket_path.as_ref();
-	match RouterClient::uds(socket_path, client_info.clone()).await {
+	match RouterClient::uds_with_role(socket_path, client_info.clone(), role).await {
 		Ok(client) => return Ok(client),
 		Err(err) => {
 			if zc_router::transport::is_live(socket_path).await {
@@ -55,7 +63,7 @@ pub async fn connect_or_spawn(socket_path: impl AsRef<Path>, client_info: Client
 
 	while start.elapsed() < timeout {
 		tokio::time::sleep(delay).await;
-		match RouterClient::uds(socket_path, client_info.clone()).await {
+		match RouterClient::uds_with_role(socket_path, client_info.clone(), role).await {
 			Ok(client) => return Ok(client),
 			Err(err) => {
 				if zc_router::transport::is_live(socket_path).await {

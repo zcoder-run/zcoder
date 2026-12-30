@@ -2,6 +2,8 @@ use crate::model::support::{self, DbBmc};
 use crate::model::{EntityType, Id, ListSpaceOptions, ModelManager, Result, Space, SpaceForCreate};
 use modql::field::{Fields, HasSqliteFields};
 use std::path::Path;
+use std::sync::LazyLock;
+use tokio::sync::watch;
 
 // region:    --- Bmc
 
@@ -17,7 +19,9 @@ impl SpaceBmc {
 	#[allow(unused)]
 	pub async fn create(mm: &ModelManager, space_c: SpaceForCreate) -> Result<Id> {
 		let fields = space_c.sqlite_not_none_fields();
-		support::create::<Self>(mm, fields).await
+		let id = support::create::<Self>(mm, fields).await?;
+		CATALOG_CHANGES.send_replace(());
+		Ok(id)
 	}
 
 	pub async fn get(mm: &ModelManager, id: Id) -> Result<Space> {
@@ -56,6 +60,7 @@ impl SpaceBmc {
 		}
 		.sqlite_not_none_fields();
 		if let Some(id) = support::create_where_not_exists::<Self>(mm, fields, not_exists_fields, None).await? {
+			CATALOG_CHANGES.send_replace(());
 			return Ok(id);
 		}
 
@@ -65,11 +70,17 @@ impl SpaceBmc {
 			.ok_or_else(|| format!("Cannot resolve space for dir: {dir}"))?;
 		Ok(space.id)
 	}
+
+	pub(crate) fn subscribe_catalog_changes() -> watch::Receiver<()> {
+		CATALOG_CHANGES.subscribe()
+	}
 }
 
 // endregion: --- Bmc
 
 // region:    --- Support
+
+static CATALOG_CHANGES: LazyLock<watch::Sender<()>> = LazyLock::new(|| watch::channel(()).0);
 
 /// Normalizes a workspace directory to an absolute path, so two clients spelling
 /// the same workspace differently resolve to one row.

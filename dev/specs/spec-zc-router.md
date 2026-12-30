@@ -148,6 +148,22 @@ impl RouterClient {
   - `client_filter` passes events whose `msg.space_id` matches the client's `space_id`, as well as unscoped events carrying default `space_id`.
 - **ConnWatch**: Exposes connection tracking (`wait_for_zero`, `wait_for_nonzero`, `count`) allowing the hosting server process to manage idle shutdown grace periods.
 
+## Connection Roles and App Control
+
+- `ClientInfo.kind` identifies a TUI, App, or CLI. `ClientRole` separately identifies a workspace connection, an app-control registration, or a launcher connection.
+
+- Existing TUI workspace connections retain the original two-field `Attach` encoding. Other connections use `AttachRole` with a protocol version. An incompatible version is rejected during attach. If an older daemon cannot decode `AttachRole`, the client reports that the daemon and client versions may not match.
+
+- Workspace connections may send execution commands and model RPC requests. The server uses the workspace assigned at attach time, not the id supplied in later frames. Only workspace connections receive model and execution fan-out.
+
+- Launcher connections send `AppOpen` and receive correlated `AppOpenOk` or `AppOpenErr` replies. A frontend outside the CLI can open a transient launcher connection to request the same operation. Launcher and app-control attaches do not resolve a workspace and do not represent open workspaces. Both count toward the total attached connections watched for daemon shutdown.
+
+- The server reserves at most one app-control registration for an App client. It queues the attach acknowledgment before making any connection eligible for notifications. An app-control connection receives only `AppActivate` after attach.
+
+- `AppOpenReq` carries an absolute workspace directory, a new-window flag, explicit graphical context, and an absolute Unix epoch deadline in milliseconds. The launcher and server reject elapsed deadlines or deadlines more than 30 seconds ahead. The launcher removes pending calls on timeout, cancellation, or connection loss.
+
+- `RouterServer::enable_app_open` provides a bounded receiver for the daemon's policy and an `AppControl` delivery handle. Without a policy, the server replies that app open is disabled. The policy must recheck the deadline before acting on queued requests. Router registration is connection-local; it is not the GUI process-lifetime instance claim.
+
 ## The Router Loop
 
 `router.rs` owns the dispatch loop.
@@ -217,6 +233,7 @@ The client facade hides the request/reply dance and returns plain results:
 `ModelRpcCmdTx`/`ModelRpcCmdRx` alias the bounded mpsc channel created by `new_model_rpc_cmd_channel()`.
 
 ## Boundary Rules
+
 
 - `zc-router` never references `RunBmc`, `AirBmc`, `ModelManager`, `get_model_manager`, or `get_model_bus`.
 

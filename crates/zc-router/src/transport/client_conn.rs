@@ -6,9 +6,11 @@
 //! inbound event channels.
 
 use super::wire::{WireReader, WireWriter};
+use crate::app_control::{AppActivateReq, AppOpenResult};
 use crate::error::Result;
 use crate::model_rpc::ModelRpcReply;
 use crate::msg::{RouterMsg, RouterMsgData};
+use futures_util::future::BoxFuture;
 use std::path::Path;
 use std::sync::Arc;
 use tokio::net::UnixStream;
@@ -32,6 +34,14 @@ pub(crate) trait ClientConnSink: Send + Sync + 'static {
 
 	/// Forwards a base-originated exec event message to the client channel.
 	fn on_exec_event(&self, msg: RouterMsg);
+
+	fn on_app_open_reply(&self, _msg_id: MsgId, _reply: core::result::Result<AppOpenResult, String>) {}
+
+	fn on_app_activate(&self, _req: AppActivateReq) -> BoxFuture<'_, ()> {
+		Box::pin(async {})
+	}
+
+	fn on_workspace_catalog_changed(&self) {}
 
 	/// Marks the correlation state closed, so awaiting callers fail instead of
 	/// waiting forever on a connection that ended.
@@ -123,6 +133,24 @@ fn spawn_reader(
 						data: RouterMsgData::ExecEvent(_),
 						..
 					} => sink.on_exec_event(frame),
+					RouterMsg {
+						msg_id,
+						data: RouterMsgData::AppOpenOk(reply),
+						..
+					} => sink.on_app_open_reply(msg_id, Ok(reply)),
+					RouterMsg {
+						msg_id,
+						data: RouterMsgData::AppOpenErr(reason),
+						..
+					} => sink.on_app_open_reply(msg_id, Err(reason)),
+					RouterMsg {
+						data: RouterMsgData::AppActivate(req),
+						..
+					} => sink.on_app_activate(req).await,
+					RouterMsg {
+						data: RouterMsgData::WorkspaceCatalogChanged,
+						..
+					} => sink.on_workspace_catalog_changed(),
 					_ => tracing::warn!("{label} - unexpected inbound frame on client connection"),
 				},
 				Ok(None) => break,

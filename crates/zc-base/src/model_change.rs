@@ -1,4 +1,4 @@
-use crate::model::get_model_bus;
+use crate::model::{SpaceBmc, get_model_bus};
 use zc_router::{ModelChangeTx, RouterMsg, RouterMsgData};
 
 /// Runs the model change loop, listening to the Core model bus and forwarding each
@@ -12,6 +12,19 @@ pub async fn run_model_change_loop(model_change_tx: ModelChangeTx) {
 		msg.space_id = space_id;
 		if model_change_tx.send(msg).await.is_err() {
 			break;
+		}
+	}
+}
+
+/// Subscribes before server startup so a committed catalog change cannot race registration.
+pub fn forward_workspace_catalog_changes(model_change_tx: ModelChangeTx) -> impl Future<Output = ()> {
+	let mut changes = SpaceBmc::subscribe_catalog_changes();
+	async move {
+		while changes.changed().await.is_ok() {
+			let msg = RouterMsg::new(RouterMsgData::WorkspaceCatalogChanged);
+			if model_change_tx.send(msg).await.is_err() {
+				break;
+			}
 		}
 	}
 }

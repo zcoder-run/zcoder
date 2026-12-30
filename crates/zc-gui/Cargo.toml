@@ -1,0 +1,31 @@
+[package]
+name = "zc-gui"
+version = "0.0.3"
+publish = false
+description = "Desktop user interface for zcoder"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/zcoder-run/zcoder"
+
+[lib]
+doctest = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[dependencies]
+simple-fs = { workspace = true }
+tokio = { workspace = true }
+zc-core = { workspace = true }
+zc-router = { workspace = true, features = ["client"] }
+# -- GPUI
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "x11", "wayland"] }
+gpui-component = "=1.0.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform_apple = { version = "=0.3.0", features = ["runtime_shaders"] }

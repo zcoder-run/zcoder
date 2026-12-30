@@ -31,6 +31,7 @@ members = [
     "crates/zc-core",
     "crates/zc-common",
     "crates/zc-tui",
+    "crates/zc-gui",
     "crates/zc-router",
     "crates/zc-base",
 ]
@@ -50,6 +51,7 @@ aiprog = { git = "https://github.com/zcoder-run/rust-aiprog.git"}
 zc-base = { workspace = true }
 zc-common = { workspace = true }
 zc-core = { workspace = true }
+zc-gui = { workspace = true }
 zc-router = { workspace = true, default-features = true }
 zc-tui = { workspace = true }
 # -- Tracing
@@ -62,6 +64,8 @@ tokio = { workspace = true }
 clap = { workspace = true }
 # -- FS
 simple-fs = { workspace = true }
+# -- System
+rustix = { version = "1", features = ["fs", "process"] }
 # -- Others
 derive_more = { workspace = true }
 
@@ -71,6 +75,7 @@ zc-asset = { version = "0.0.3", path = "crates/zc-asset" }
 zc-base = { version = "0.0.3", path = "crates/zc-base" }
 zc-core = { version = "0.0.3", path = "crates/zc-core" }
 zc-common = { version = "0.0.3", path = "crates/zc-common" }
+zc-gui = { version = "0.0.3", path = "crates/zc-gui" }
 zc-router = { version = "0.0.3", path = "crates/zc-router", default-features = false }
 zc-tui = { version = "0.0.3", path = "crates/zc-tui" }
 # -- AI

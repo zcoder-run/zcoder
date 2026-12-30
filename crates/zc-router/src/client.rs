@@ -1,5 +1,7 @@
 #[cfg(feature = "client")]
-use crate::client_info::ClientInfo;
+use crate::app_control::{AppActivateReq, AppOpenReq, AppOpenResult, ClientRole, ROUTER_ROLE_VERSION};
+#[cfg(feature = "client")]
+use crate::client_info::{ClientInfo, ClientKind};
 #[cfg(feature = "client")]
 use crate::error::Error;
 use crate::error::Result;
@@ -9,12 +11,18 @@ use crate::model_rpc::{ModelRpcError, ModelRpcReply, ModelRpcResult};
 use crate::msg::{RouterMsg, RouterMsgData, RouterMsgRx, RouterMsgTx};
 #[cfg(feature = "client")]
 use crate::transport::{ClientConn, ClientConnSink, WireReader, WireWriter};
+#[cfg(feature = "client")]
+use futures_util::future::BoxFuture;
 use std::collections::HashMap;
 #[cfg(feature = "client")]
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 #[cfg(feature = "client")]
+use std::time::Duration;
+#[cfg(feature = "client")]
 use tokio::net::UnixStream;
+#[cfg(feature = "client")]
+use tokio::sync::{mpsc, oneshot, watch};
 use zc_common::MsgId;
 use zc_common::event_base::OnceTx;
 use zc_core::model::Id;
@@ -27,12 +35,24 @@ pub struct RouterClient {
 	inner: Arc<RouterClientInner>,
 }
 
+/// Coalescing catalog invalidations from an app-control connection.
+#[cfg(feature = "client")]
+pub struct WorkspaceCatalogChanges {
+	rx: watch::Receiver<()>,
+}
+
 pub(crate) struct RouterClientInner {
 	pub(crate) outbound: Outbound,
 	pub(crate) space_id: Mutex<Option<Id>>,
 	pub(crate) model_change_rx: Mutex<Option<ModelChangeRx>>,
 	pub(crate) exec_event_rx: Mutex<Option<ExecEventRx>>,
-	pub(crate) pending_replies: Mutex<Option<PendingReplyMap>>,
+	pub(crate) pending_replies: Arc<Mutex<Option<PendingReplyMap>>>,
+	#[cfg(feature = "client")]
+	app_open_pending: Option<Arc<Mutex<Option<AppOpenPendingMap>>>>,
+	#[cfg(feature = "client")]
+	app_activate_rx: Mutex<Option<mpsc::Receiver<AppActivateReq>>>,
+	#[cfg(feature = "client")]
+	workspace_catalog_changes: Mutex<Option<WorkspaceCatalogChanges>>,
 }
 
 pub(crate) enum Outbound {
@@ -42,6 +62,11 @@ pub(crate) enum Outbound {
 }
 
 type PendingReplyMap = HashMap<MsgId, OnceTx<ModelRpcReply>>;
+
+#[cfg(feature = "client")]
+type AppOpenReply = core::result::Result<AppOpenResult, String>;
+#[cfg(feature = "client")]
+type AppOpenPendingMap = HashMap<MsgId, oneshot::Sender<AppOpenReply>>;
 
 impl std::fmt::Debug for RouterClient {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -67,7 +92,13 @@ impl RouterClient {
 				space_id: Mutex::new(None),
 				model_change_rx: Mutex::new(Some(model_change_rx)),
 				exec_event_rx: Mutex::new(Some(exec_event_rx)),
-				pending_replies: Mutex::new(Some(HashMap::new())),
+				pending_replies: Arc::new(Mutex::new(Some(HashMap::new()))),
+				#[cfg(feature = "client")]
+				app_open_pending: None,
+				#[cfg(feature = "client")]
+				app_activate_rx: Mutex::new(None),
+				#[cfg(feature = "client")]
+				workspace_catalog_changes: Mutex::new(None),
 			}),
 		};
 		tokio::spawn(Self::run_reply_loop(Arc::downgrade(&client.inner), reply_rx));
@@ -78,66 +109,161 @@ impl RouterClient {
 	/// handshake, and returns a client handle ready to send and receive.
 	#[cfg(feature = "client")]
 	pub async fn uds(socket_path: impl AsRef<Path>, client_info: ClientInfo) -> Result<Self> {
+		Self::uds_with_role(socket_path, client_info, ClientRole::Workspace).await
+	}
+
+	/// Attaches a workspace client, registers GUI control, or opens a transient launcher connection.
+	#[cfg(feature = "client")]
+	pub async fn uds_with_role(
+		socket_path: impl AsRef<Path>,
+		client_info: ClientInfo,
+		role: ClientRole,
+	) -> Result<Self> {
 		let stream = UnixStream::connect(socket_path.as_ref()).await?;
 		let (reader, writer) = stream.into_split();
 		let mut reader = WireReader::<_, RouterMsg>::new(reader);
 		let mut writer = WireWriter::<_, RouterMsg>::new(writer);
 
 		// -- Inline attach handshake before the reader task starts.
-		let attach_msg = RouterMsg::new(RouterMsgData::Attach(client_info));
+		let legacy = role == ClientRole::Workspace && client_info.kind == ClientKind::Tui;
+		let attach_data = if legacy {
+			RouterMsgData::Attach(client_info)
+		} else {
+			RouterMsgData::AttachRole {
+				version: ROUTER_ROLE_VERSION,
+				role,
+				info: client_info,
+			}
+		};
+		let attach_msg = RouterMsg::new(attach_data);
 		let attach_msg_id = attach_msg.msg_id;
-		writer.write_frame(&attach_msg).await?;
-
-		let reply = reader
-			.read_frame()
-			.await?
-			.ok_or_else(|| Error::custom("connection closed during attach"))?;
+		let exchange = async {
+			writer.write_frame(&attach_msg).await?;
+			reader.read_frame().await
+		};
+		let reply = match tokio::time::timeout(Duration::from_secs(5), exchange).await {
+			Ok(Ok(Some(reply))) => reply,
+			Ok(Err(err)) if legacy => return Err(err),
+			Ok(Ok(None)) if legacy => return Err("connection closed during attach".into()),
+			_ if legacy => return Err("workspace attach timed out".into()),
+			_ => return Err("role-aware attach failed; check that the client and zc base versions match".into()),
+		};
 
 		let space_id = match reply.data {
 			RouterMsgData::AttachOk(id) if reply.msg_id == attach_msg_id => id,
 			RouterMsgData::AttachErr(err) if reply.msg_id == attach_msg_id => return Err(Error::custom(err)),
-			_ => return Err(Error::custom("unexpected response during attach")),
+			_ if legacy => return Err(Error::custom("unexpected response during attach")),
+			_ => {
+				return Err(
+					"unexpected role-aware attach reply; check that the client and zc base versions match".into(),
+				);
+			}
 		};
 
 		// -- Local event channels for the client facade.
-		let (model_tx, model_rx) = crate::model_change::new_model_change_channel();
-		let (exec_tx, exec_rx) = crate::exec_event::new_exec_event_channel();
+		let pending_replies = Arc::new(Mutex::new(Some(HashMap::new())));
+		let app_open_pending = (role == ClientRole::Launcher).then(|| Arc::new(Mutex::new(Some(HashMap::new()))));
+		let (app_activate_tx, app_activate_rx) = if role == ClientRole::AppControl {
+			let (tx, rx) = mpsc::channel(32);
+			(Some(tx), Some(rx))
+		} else {
+			(None, None)
+		};
+		let (catalog_tx, workspace_catalog_changes) = if role == ClientRole::AppControl {
+			let (tx, rx) = watch::channel(());
+			(Some(tx), Some(WorkspaceCatalogChanges { rx }))
+		} else {
+			(None, None)
+		};
+		let (model_tx, model_rx, exec_tx, exec_rx) = if role == ClientRole::Workspace {
+			let (model_tx, model_rx) = crate::model_change::new_model_change_channel();
+			let (exec_tx, exec_rx) = crate::exec_event::new_exec_event_channel();
 
-		let (model_fwd_tx, mut model_fwd_rx) = tokio::sync::mpsc::unbounded_channel::<RouterMsg>();
-		tokio::spawn(async move {
-			while let Some(msg) = model_fwd_rx.recv().await {
-				if model_tx.send(msg).await.is_err() {
-					break;
+			let (model_fwd_tx, mut model_fwd_rx) = mpsc::unbounded_channel::<RouterMsg>();
+			tokio::spawn(async move {
+				while let Some(msg) = model_fwd_rx.recv().await {
+					if model_tx.send(msg).await.is_err() {
+						break;
+					}
 				}
-			}
-		});
-
-		let (exec_fwd_tx, mut exec_fwd_rx) = tokio::sync::mpsc::unbounded_channel::<RouterMsg>();
-		tokio::spawn(async move {
-			while let Some(msg) = exec_fwd_rx.recv().await {
-				if exec_tx.send(msg).await.is_err() {
-					break;
-				}
-			}
-		});
-
-		let inner = Arc::new_cyclic(|weak_inner| {
-			let sink = Arc::new(UdsSink {
-				inner: weak_inner.clone(),
-				model_tx: model_fwd_tx,
-				exec_tx: exec_fwd_tx,
 			});
-			let conn = ClientConn::from_halves("router_client_uds", reader, writer, sink);
-			RouterClientInner {
-				outbound: Outbound::Uds(conn),
-				space_id: Mutex::new(Some(space_id)),
-				model_change_rx: Mutex::new(Some(model_rx)),
-				exec_event_rx: Mutex::new(Some(exec_rx)),
-				pending_replies: Mutex::new(Some(HashMap::new())),
-			}
+
+			let (exec_fwd_tx, mut exec_fwd_rx) = mpsc::unbounded_channel::<RouterMsg>();
+			tokio::spawn(async move {
+				while let Some(msg) = exec_fwd_rx.recv().await {
+					if exec_tx.send(msg).await.is_err() {
+						break;
+					}
+				}
+			});
+			(Some(model_fwd_tx), Some(model_rx), Some(exec_fwd_tx), Some(exec_rx))
+		} else {
+			(None, None, None, None)
+		};
+		let sink = Arc::new(UdsSink {
+			pending_replies: pending_replies.clone(),
+			model_tx,
+			exec_tx,
+			app_open_pending: app_open_pending.clone(),
+			app_activate_tx,
+			catalog_tx,
+		});
+		let inner = Arc::new(RouterClientInner {
+			outbound: Outbound::Uds(ClientConn::from_halves("router_client_uds", reader, writer, sink)),
+			space_id: Mutex::new((role == ClientRole::Workspace).then_some(space_id)),
+			model_change_rx: Mutex::new(model_rx),
+			exec_event_rx: Mutex::new(exec_rx),
+			pending_replies,
+			app_open_pending,
+			app_activate_rx: Mutex::new(app_activate_rx),
+			workspace_catalog_changes: Mutex::new(workspace_catalog_changes),
 		});
 
 		Ok(Self { inner })
+	}
+
+	/// Sends a launcher request and waits for its correlated acceptance within the request deadline.
+	#[cfg(feature = "client")]
+	pub async fn app_open(&self, req: AppOpenReq) -> Result<AppOpenResult> {
+		let wait = req.validate()?;
+		let pending = self
+			.inner
+			.app_open_pending
+			.as_deref()
+			.ok_or("app open requires a launcher connection")?;
+		let msg = RouterMsg::new(RouterMsgData::AppOpen(req));
+		let msg_id = msg.msg_id;
+		let (tx, rx) = oneshot::channel();
+		{
+			let mut pending = pending.lock().unwrap_or_else(|err| err.into_inner());
+			let map = pending.as_mut().ok_or("app open reply channel is closed")?;
+			let std::collections::hash_map::Entry::Vacant(entry) = map.entry(msg_id) else {
+				return Err("duplicate pending app open message id".into());
+			};
+			entry.insert(tx);
+		}
+		let _pending = PendingAppOpen { pending, msg_id };
+		let deadline = tokio::time::Instant::now() + wait;
+		tokio::time::timeout_at(deadline, self.send(msg))
+			.await
+			.map_err(|_| Error::custom("app open request expired"))??;
+		tokio::time::timeout_at(deadline, rx)
+			.await
+			.map_err(|_| Error::custom("app open request expired"))?
+			.map_err(|_| Error::custom("app open reply channel is closed"))?
+			.map_err(Error::custom)
+	}
+
+	/// Takes the activation receiver once, on an app-control connection.
+	#[cfg(feature = "client")]
+	pub fn take_app_activate_rx(&self) -> Option<mpsc::Receiver<AppActivateReq>> {
+		self.inner.app_activate_rx.lock().ok()?.take()
+	}
+
+	/// Takes the catalog subscription once. Take it before querying the initial snapshot.
+	#[cfg(feature = "client")]
+	pub fn take_workspace_catalog_changes(&self) -> Option<WorkspaceCatalogChanges> {
+		self.inner.workspace_catalog_changes.lock().ok()?.take()
 	}
 
 	async fn run_reply_loop(inner: Weak<RouterClientInner>, mut reply_rx: RouterMsgRx) {
@@ -244,30 +370,69 @@ impl RouterClient {
 
 #[cfg(feature = "client")]
 struct UdsSink {
-	inner: Weak<RouterClientInner>,
-	model_tx: tokio::sync::mpsc::UnboundedSender<RouterMsg>,
-	exec_tx: tokio::sync::mpsc::UnboundedSender<RouterMsg>,
+	pending_replies: Arc<Mutex<Option<PendingReplyMap>>>,
+	model_tx: Option<mpsc::UnboundedSender<RouterMsg>>,
+	exec_tx: Option<mpsc::UnboundedSender<RouterMsg>>,
+	app_open_pending: Option<Arc<Mutex<Option<AppOpenPendingMap>>>>,
+	app_activate_tx: Option<mpsc::Sender<AppActivateReq>>,
+	catalog_tx: Option<watch::Sender<()>>,
 }
 
 #[cfg(feature = "client")]
 impl ClientConnSink for UdsSink {
 	fn on_reply(&self, msg_id: MsgId, reply: ModelRpcReply) {
-		if let Some(inner) = self.inner.upgrade() {
-			RouterClient { inner }.complete_pending(msg_id, reply);
+		let tx = self
+			.pending_replies
+			.lock()
+			.unwrap_or_else(|err| err.into_inner())
+			.as_mut()
+			.and_then(|map| map.remove(&msg_id));
+		if let Some(tx) = tx {
+			tx.send(reply);
 		}
 	}
 
 	fn on_model_change(&self, msg: RouterMsg) {
-		let _ = self.model_tx.send(msg);
+		if let Some(tx) = &self.model_tx {
+			let _ = tx.send(msg);
+		}
 	}
 
 	fn on_exec_event(&self, msg: RouterMsg) {
-		let _ = self.exec_tx.send(msg);
+		if let Some(tx) = &self.exec_tx {
+			let _ = tx.send(msg);
+		}
+	}
+
+	fn on_app_open_reply(&self, msg_id: MsgId, reply: AppOpenReply) {
+		if let Some(pending) = &self.app_open_pending
+			&& let Some(tx) = remove_app_open_pending(pending, msg_id)
+		{
+			let _ = tx.send(reply);
+		}
+	}
+
+	fn on_app_activate(&self, req: AppActivateReq) -> BoxFuture<'_, ()> {
+		Box::pin(async move {
+			if let Some(tx) = &self.app_activate_tx
+				&& let Ok(wait) = req.deadline.remaining()
+			{
+				let _ = tokio::time::timeout(wait, tx.send(req)).await;
+			}
+		})
+	}
+
+	fn on_workspace_catalog_changed(&self) {
+		if let Some(tx) = &self.catalog_tx {
+			tx.send_replace(());
+		}
 	}
 
 	fn on_closed(&self) {
-		if let Some(inner) = self.inner.upgrade() {
-			let pending = inner.pending_replies.lock().unwrap_or_else(|err| err.into_inner()).take();
+		let pending = self.pending_replies.lock().unwrap_or_else(|err| err.into_inner()).take();
+		drop(pending);
+		if let Some(pending) = &self.app_open_pending {
+			let pending = pending.lock().unwrap_or_else(|err| err.into_inner()).take();
 			drop(pending);
 		}
 	}
@@ -275,391 +440,47 @@ impl ClientConnSink for UdsSink {
 
 // endregion: --- Constructors & Transport
 
+#[cfg(feature = "client")]
+/// Catalog subscription operations.
+impl WorkspaceCatalogChanges {
+	/// Waits for an invalidation, or returns an error when the connection closes.
+	pub async fn changed(&mut self) -> ModelRpcResult<()> {
+		self.rx
+			.changed()
+			.await
+			.map_err(|_| ModelRpcError::custom("workspace catalog subscription closed"))
+	}
+}
+
+// region:    --- Support
+
+#[cfg(feature = "client")]
+struct PendingAppOpen<'a> {
+	pending: &'a Mutex<Option<AppOpenPendingMap>>,
+	msg_id: MsgId,
+}
+
+#[cfg(feature = "client")]
+impl Drop for PendingAppOpen<'_> {
+	fn drop(&mut self) {
+		remove_app_open_pending(self.pending, self.msg_id);
+	}
+}
+
+#[cfg(feature = "client")]
+fn remove_app_open_pending(
+	pending: &Mutex<Option<AppOpenPendingMap>>,
+	msg_id: MsgId,
+) -> Option<oneshot::Sender<AppOpenReply>> {
+	pending.lock().unwrap_or_else(|err| err.into_inner()).as_mut()?.remove(&msg_id)
+}
+
+// endregion: --- Support
+
 // region:    --- Tests
 
 #[cfg(test)]
-mod tests {
-	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
-
-	use super::*;
-	use crate::exec::ExecCmd;
-	use crate::exec_event::new_exec_event_channel;
-	use crate::model_change::new_model_change_channel;
-	use crate::msg::new_router_msg_channel;
-	use zc_common::event_base::new_once;
-
-	#[tokio::test]
-	async fn test_router_client_in_proc_lifecycle() -> Result<()> {
-		let (router_tx, mut router_rx) = new_router_msg_channel();
-		let (model_tx, model_rx) = new_model_change_channel();
-		let (exec_tx, exec_rx) = new_exec_event_channel();
-		let (reply_tx, reply_rx) = new_router_msg_channel();
-
-		let client = RouterClient::in_proc(router_tx, model_rx, exec_rx, reply_rx);
-
-		// -- Receivers take once
-		let taken_model = client.take_model_change_rx();
-		assert!(taken_model.is_some());
-		assert!(client.take_model_change_rx().is_none());
-
-		let taken_exec = client.take_exec_event_rx();
-		assert!(taken_exec.is_some());
-		assert!(client.take_exec_event_rx().is_none());
-
-		// -- Send through client
-		let msg = RouterMsg::new(RouterMsgData::Exec(ExecCmd::RunPrompt("test prompt".to_string())));
-		client.send(msg).await?;
-
-		let received = router_rx.recv().await?;
-		assert!(matches!(received.data, RouterMsgData::Exec(ExecCmd::RunPrompt(_))));
-
-		// -- Pending replies completion
-		let (res_tx, res_rx) = new_once("test_client_pending");
-		let test_msg_id = MsgId::new(999);
-		client.register_pending(test_msg_id, res_tx)?;
-		reply_tx
-			.send(RouterMsg {
-				msg_id: test_msg_id,
-				space_id: Default::default(),
-				data: RouterMsgData::ModelRpcRes(ModelRpcReply::DbSize(Ok(1234))),
-			})
-			.await?;
-
-		let reply = res_rx.recv().await?;
-		match reply {
-			ModelRpcReply::DbSize(Ok(size)) => assert_eq!(size, 1234),
-			_ => panic!("unexpected reply"),
-		}
-
-		// Silence unused sender warnings in test
-		drop(model_tx);
-		drop(exec_tx);
-
-		Ok(())
-	}
-
-	#[tokio::test]
-	async fn test_router_client_pending_maps_are_isolated() -> Result<()> {
-		let (router_tx_a, _router_rx_a) = new_router_msg_channel();
-		let (_model_tx_a, model_rx_a) = new_model_change_channel();
-		let (_exec_tx_a, exec_rx_a) = new_exec_event_channel();
-		let (reply_tx_a, reply_rx_a) = new_router_msg_channel();
-		let client_a = RouterClient::in_proc(router_tx_a, model_rx_a, exec_rx_a, reply_rx_a);
-
-		let (router_tx_b, _router_rx_b) = new_router_msg_channel();
-		let (_model_tx_b, model_rx_b) = new_model_change_channel();
-		let (_exec_tx_b, exec_rx_b) = new_exec_event_channel();
-		let (reply_tx_b, reply_rx_b) = new_router_msg_channel();
-		let client_b = RouterClient::in_proc(router_tx_b, model_rx_b, exec_rx_b, reply_rx_b);
-
-		let msg_id = MsgId::new(1);
-		let (tx_a, rx_a) = new_once("isolated_reply_a");
-		let (tx_b, rx_b) = new_once("isolated_reply_b");
-		client_a.register_pending(msg_id, tx_a)?;
-		client_b.register_pending(msg_id, tx_b)?;
-
-		reply_tx_a
-			.send(RouterMsg {
-				msg_id,
-				space_id: Default::default(),
-				data: RouterMsgData::ModelRpcRes(ModelRpcReply::DbSize(Ok(10))),
-			})
-			.await?;
-		assert!(matches!(rx_a.recv().await?, ModelRpcReply::DbSize(Ok(10))));
-		assert!(
-			client_b
-				.inner
-				.pending_replies
-				.lock()
-				.unwrap()
-				.as_ref()
-				.unwrap()
-				.contains_key(&msg_id)
-		);
-
-		reply_tx_b
-			.send(RouterMsg {
-				msg_id,
-				space_id: Default::default(),
-				data: RouterMsgData::ModelRpcRes(ModelRpcReply::DbSize(Ok(20))),
-			})
-			.await?;
-		assert!(matches!(rx_b.recv().await?, ModelRpcReply::DbSize(Ok(20))));
-		Ok(())
-	}
-
-	#[tokio::test]
-	async fn test_router_client_rpc_return_path_and_disconnect() -> Result<()> {
-		let (router_tx, mut router_rx) = new_router_msg_channel();
-		let (_model_tx, model_rx) = new_model_change_channel();
-		let (_exec_tx, exec_rx) = new_exec_event_channel();
-		let (reply_tx, reply_rx) = new_router_msg_channel();
-		let client = RouterClient::in_proc(router_tx, model_rx, exec_rx, reply_rx);
-
-		let request_client = client.clone();
-		let request = tokio::spawn(async move { crate::model_rpc::db_size(&request_client).await });
-		let msg = router_rx.recv().await?;
-		assert!(matches!(
-			msg.data,
-			RouterMsgData::ModelRpcReq(crate::model_rpc::ModelRpcReq::DbSize)
-		));
-		reply_tx
-			.send(RouterMsg {
-				msg_id: msg.msg_id,
-				space_id: msg.space_id,
-				data: RouterMsgData::ModelRpcRes(ModelRpcReply::DbSize(Ok(42))),
-			})
-			.await?;
-		assert_eq!(request.await??, 42);
-
-		let request_client = client.clone();
-		let request = tokio::spawn(async move { crate::model_rpc::db_size(&request_client).await });
-		router_rx.recv().await?;
-		drop(reply_tx);
-		assert!(request.await?.is_err());
-		assert!(crate::model_rpc::db_size(&client).await.is_err());
-		assert!(client.inner.pending_replies.lock().unwrap().is_none());
-		Ok(())
-	}
-
-	#[tokio::test]
-	async fn test_router_client_cancelled_rpc_removes_pending() -> Result<()> {
-		let (router_tx, mut router_rx) = new_router_msg_channel();
-		let (_model_tx, model_rx) = new_model_change_channel();
-		let (_exec_tx, exec_rx) = new_exec_event_channel();
-		let (_reply_tx, reply_rx) = new_router_msg_channel();
-		let client = RouterClient::in_proc(router_tx, model_rx, exec_rx, reply_rx);
-
-		let request_client = client.clone();
-		let request = tokio::spawn(async move { crate::model_rpc::db_size(&request_client).await });
-		router_rx.recv().await?;
-		request.abort();
-		assert!(request.await.unwrap_err().is_cancelled());
-		assert!(client.inner.pending_replies.lock().unwrap().as_ref().unwrap().is_empty());
-		Ok(())
-	}
-
-	#[cfg(all(feature = "client", feature = "server"))]
-	mod uds_tests {
-		type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
-
-		use super::*;
-		use crate::SpaceResolver;
-		use crate::model_change::{ModelChangeEvent, ModelChangeTx, new_model_change_channel};
-		use crate::model_rpc::{ModelRpcCmd, ModelRpcCmdRx, new_model_rpc_cmd_channel};
-		use crate::server::{ConnWatch, RouterServer};
-		use crate::transport::unlink_if_exists;
-		use futures_util::future::BoxFuture;
-		use std::path::PathBuf;
-		use std::time::Duration;
-		use zc_core::model::{EntityAction, EntityType, RelIds};
-
-		struct StubResolver {
-			id: Id,
-			fail: bool,
-		}
-
-		impl SpaceResolver for StubResolver {
-			fn resolve<'a>(&'a self, _info: &'a ClientInfo) -> BoxFuture<'a, crate::error::Result<Id>> {
-				Box::pin(async move {
-					if self.fail {
-						Err(crate::error::Error::custom("stub resolver failure"))
-					} else {
-						Ok(self.id)
-					}
-				})
-			}
-		}
-
-		struct PathStubResolver;
-
-		impl SpaceResolver for PathStubResolver {
-			fn resolve<'a>(&'a self, info: &'a ClientInfo) -> BoxFuture<'a, crate::error::Result<Id>> {
-				Box::pin(async move {
-					let id_str = if info.space_dir.ends_with("zc-a") {
-						"00000000-0000-0000-0000-000000000001"
-					} else {
-						"00000000-0000-0000-0000-000000000002"
-					};
-					Ok(Id::try_from(id_str.to_string())?)
-				})
-			}
-		}
-
-		async fn start_server(
-			socket_name: &str,
-			resolver: Arc<dyn SpaceResolver>,
-		) -> Result<(PathBuf, ConnWatch, ModelRpcCmdRx, ModelChangeTx)> {
-			let socket_path = std::env::temp_dir().join(socket_name);
-			unlink_if_exists(&socket_path)?;
-
-			let (exec_cmd_tx, _exec_cmd_rx) = zc_common::event_base::new_mpsc_bounded("test_exec_cmd", 8)?;
-			let (model_rpc_cmd_tx, model_rpc_cmd_rx) = new_model_rpc_cmd_channel();
-			let (model_change_tx, model_change_rx) = new_model_change_channel();
-			let (_exec_event_tx, exec_event_rx) = crate::exec_event::new_exec_event_channel();
-
-			let server = RouterServer::bind(
-				&socket_path,
-				exec_cmd_tx,
-				model_rpc_cmd_tx,
-				resolver,
-				model_change_rx,
-				exec_event_rx,
-			)
-			.await?;
-			let watch = server.conn_watch();
-			tokio::spawn(async move {
-				if let Err(err) = server.run().await {
-					tracing::error!("->> test server stopped: {err}");
-				}
-			});
-
-			Ok((socket_path, watch, model_rpc_cmd_rx, model_change_tx))
-		}
-
-		#[tokio::test]
-		async fn test_router_client_uds_attach_and_rpc() -> Result<()> {
-			let assigned_id = Id::try_from("00000000-0000-0000-0000-000000000077".to_string())?;
-			let resolver = Arc::new(StubResolver {
-				id: assigned_id,
-				fail: false,
-			});
-			let (socket_path, _watch, mut rpc_rx, _model_tx) =
-				start_server("zc-router-test-uds-attach-rpc.sock", resolver).await?;
-
-			tokio::spawn(async move {
-				if let Ok(ModelRpcCmd::DbSize { res_tx }) = rpc_rx.recv().await {
-					res_tx.send(ModelRpcReply::DbSize(Ok(42)));
-				}
-			});
-
-			let client = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-space")).await?;
-			assert_eq!(client.space_id(), Some(assigned_id));
-
-			let size = crate::model_rpc::db_size(&client).await?;
-			assert_eq!(size, 42);
-
-			Ok(())
-		}
-
-		#[tokio::test]
-		async fn test_router_client_uds_fanout_filters_by_space() -> Result<()> {
-			let (socket_path, _watch, _rpc_rx, model_tx) =
-				start_server("zc-router-test-uds-fanout.sock", Arc::new(PathStubResolver)).await?;
-
-			let client_a = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-a")).await?;
-			let client_b = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-b")).await?;
-
-			let space_a = client_a.space_id().ok_or("missing space_a")?;
-			let space_b = client_b.space_id().ok_or("missing space_b")?;
-			assert_ne!(space_a, space_b);
-
-			let mut model_rx_a = client_a.take_model_change_rx().ok_or("missing rx_a")?;
-			let mut model_rx_b = client_b.take_model_change_rx().ok_or("missing rx_b")?;
-
-			let model_event = ModelChangeEvent::new(
-				EntityType::Run,
-				EntityAction::Created,
-				Some(Id::default()),
-				RelIds::default(),
-			);
-			let event = RouterMsg {
-				msg_id: MsgId::new(50),
-				space_id: space_a,
-				data: RouterMsgData::ModelChange(model_event),
-			};
-			model_tx.send(event).await?;
-
-			let received_a = tokio::time::timeout(Duration::from_secs(1), model_rx_a.recv()).await??;
-			assert_eq!(received_a.msg_id.as_u64(), 50);
-
-			let timeout_b = tokio::time::timeout(Duration::from_millis(50), model_rx_b.recv()).await;
-			assert!(
-				timeout_b.is_err(),
-				"client b should not have received event for space_a"
-			);
-
-			Ok(())
-		}
-
-		#[tokio::test]
-		async fn test_router_client_uds_attach_err() -> Result<()> {
-			let resolver = Arc::new(StubResolver {
-				id: Id::default(),
-				fail: true,
-			});
-			let (socket_path, mut watch, _rpc_rx, _model_tx) =
-				start_server("zc-router-test-uds-attach-err.sock", resolver).await?;
-
-			let res = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-err")).await;
-			assert!(res.is_err());
-			let err_msg = res.unwrap_err().to_string();
-			assert!(
-				err_msg.contains("stub resolver failure"),
-				"expected resolver message, got: {err_msg}"
-			);
-
-			watch.wait_for_zero().await;
-			assert_eq!(watch.count(), 0);
-
-			Ok(())
-		}
-
-		#[tokio::test]
-		async fn test_router_client_uds_send_stamps_space_id() -> Result<()> {
-			let assigned_id = Id::try_from("00000000-0000-0000-0000-000000000088".to_string())?;
-			let resolver = Arc::new(StubResolver {
-				id: assigned_id,
-				fail: false,
-			});
-			let (socket_path, _watch, _rpc_rx, _model_tx) =
-				start_server("zc-router-test-uds-stamp.sock", resolver).await?;
-
-			let client = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-stamp")).await?;
-			let msg = RouterMsg::new(RouterMsgData::Exec(crate::exec::ExecCmd::RunPrompt("test".to_string())));
-			assert_eq!(msg.space_id, Id::default());
-
-			client.send(msg).await?;
-			Ok(())
-		}
-
-		#[tokio::test]
-		async fn test_router_client_uds_scoped_model_change_distribution() -> Result<()> {
-			let (socket_path, _watch, _rpc_rx, model_tx) =
-				start_server("zc-router-test-uds-scoped.sock", Arc::new(PathStubResolver)).await?;
-
-			let client_a = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-a")).await?;
-			let client_b = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-b")).await?;
-
-			let space_a = client_a.space_id().ok_or("missing space_a")?;
-			let mut rx_a = client_a.take_model_change_rx().ok_or("missing rx_a")?;
-			let mut rx_b = client_b.take_model_change_rx().ok_or("missing rx_b")?;
-
-			let event_data = ModelChangeEvent::new(
-				EntityType::Run,
-				EntityAction::Created,
-				Some(Id::default()),
-				RelIds {
-					run_id: None,
-					space_id: Some(space_a),
-				},
-			);
-			let msg = RouterMsg {
-				msg_id: MsgId::new(99),
-				space_id: space_a,
-				data: RouterMsgData::ModelChange(event_data),
-			};
-			model_tx.send(msg).await?;
-
-			let recv_a = tokio::time::timeout(Duration::from_secs(1), rx_a.recv()).await??;
-			assert_eq!(recv_a.space_id, space_a);
-
-			let recv_b = tokio::time::timeout(Duration::from_millis(50), rx_b.recv()).await;
-			assert!(recv_b.is_err());
-
-			Ok(())
-		}
-	}
-}
+#[path = "client_tests.rs"]
+mod tests;
 
 // endregion: --- Tests

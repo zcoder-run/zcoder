@@ -44,7 +44,7 @@ pub async fn route(
 			route_exec(exec_cmd_tx, msg_id, space_id, cmd).await?;
 		}
 		RouterMsgData::ModelRpcReq(req) => {
-			route_model_rpc_req(model_rpc_cmd_tx, reply_tx, msg_id, space_id, req).await?;
+			route_model_rpc_req(model_rpc_cmd_tx, reply_tx, msg_id, space_id, req, std::convert::identity).await?;
 		}
 		RouterMsgData::ModelRpcRes(reply) => {
 			route_model_rpc_res(reply_tx, msg_id, space_id, reply).await?;
@@ -63,6 +63,14 @@ pub async fn route(
 		}
 		RouterMsgData::AttachErr(message) => {
 			route_attach_err(msg_id, space_id, message).await?;
+		}
+		RouterMsgData::AttachRole { .. }
+		| RouterMsgData::AppOpen(_)
+		| RouterMsgData::AppOpenOk(_)
+		| RouterMsgData::AppOpenErr(_)
+		| RouterMsgData::AppActivate(_)
+		| RouterMsgData::WorkspaceCatalogChanged => {
+			return Err("app-control messages require the socket role dispatcher".into());
 		}
 	}
 
@@ -89,12 +97,13 @@ async fn route_exec_event(msg_id: MsgId, space_id: Id, event: ExecEvent) -> Resu
 	Ok(())
 }
 
-async fn route_model_rpc_req(
+pub(crate) async fn route_model_rpc_req(
 	model_rpc_cmd_tx: &ModelRpcCmdTx,
 	reply_tx: &RouterMsgTx,
 	msg_id: MsgId,
 	space_id: Id,
 	req: ModelRpcReq,
+	map_reply: impl FnOnce(ModelRpcReply) -> ModelRpcReply + Send + 'static,
 ) -> Result<()> {
 	tracing::debug!("->> route_model_rpc_req msg_id={msg_id:?} space_id={space_id:?} req={req:?}");
 	let (res_tx, res_rx) = zc_common::event_base::new_once("model_rpc_local");
@@ -107,7 +116,7 @@ async fn route_model_rpc_req(
 			let res_msg = RouterMsg {
 				msg_id,
 				space_id,
-				data: RouterMsgData::ModelRpcRes(reply),
+				data: RouterMsgData::ModelRpcRes(map_reply(reply)),
 			};
 			if reply_tx.send(res_msg).await.is_err() {
 				tracing::warn!("->> failed to route model RPC reply msg_id={msg_id:?}");

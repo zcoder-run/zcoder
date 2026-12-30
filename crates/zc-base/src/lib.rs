@@ -14,7 +14,7 @@ use crate::exec::{Executor, ExecutorConfig};
 pub use config::{Config, ConfigManager};
 use exec_event::run_exec_event_loop;
 pub use model::Db;
-use model_change::run_model_change_loop;
+use model_change::{forward_workspace_catalog_changes, run_model_change_loop};
 use model_rpc::run_model_rpc_handler;
 use simple_fs::SPath;
 pub use space_resolver::BaseSpaceResolver;
@@ -132,6 +132,7 @@ pub fn start_base_parts(config: ZcBaseConfig) -> crate::exec::Result<BaseParts> 
 
 	// -- Core-facing pump loops
 	let (model_change_tx, model_change_rx) = new_model_change_channel();
+	tokio::spawn(forward_workspace_catalog_changes(model_change_tx.clone()));
 	tokio::spawn(async move { run_model_change_loop(model_change_tx).await });
 
 	let (exec_event_tx, exec_event_rx) = new_exec_event_channel();

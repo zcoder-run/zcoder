@@ -1,3 +1,4 @@
+mod app_launch;
 mod base_cmd;
 mod base_spawner;
 mod cmd;
@@ -16,10 +17,22 @@ use zc_router::transport::socket_path;
 const DEBUG_LOG: bool = true;
 
 // -- Main
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
 	// -- Cmd parsing & Setup
 	let cli_cmd = CliCmd::parse();
+	let runtime = tokio::runtime::Builder::new_multi_thread()
+		.enable_all()
+		.build()
+		.map_err(Error::custom_from_err)?;
+
+	match cli_cmd.command {
+		Some(SubCmd::App { run: Some(run), .. }) => app_launch::run_internal_app(run, &runtime),
+		Some(SubCmd::App { new_window, .. }) => runtime.block_on(app_launch::request_app_open(new_window)),
+		_ => runtime.block_on(run_cli(cli_cmd)),
+	}
+}
+
+async fn run_cli(cli_cmd: CliCmd) -> Result<()> {
 
 	if cli_cmd.base || matches!(cli_cmd.command, Some(SubCmd::Base)) {
 		return base_cmd::run_base_cmd().await;
