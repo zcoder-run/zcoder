@@ -226,9 +226,14 @@ fn activate_space(app: &mut App, req: AppActivateReq) {
 	else {
 		return;
 	};
-	if handle.update(app, |_, win, _| win.activate_window()).is_ok() {
+	if handle
+		.update(app, |_, win, cx| {
+			win.activate_window();
+			view.update(cx, |view, cx| view.switch_space(req, win, cx));
+		})
+		.is_ok()
+	{
 		app.activate(true);
-		view.update(app, |view, cx| view.switch_space(req, cx));
 	}
 }
 

@@ -1,9 +1,9 @@
+use super::Bico;
 use gpui::{
 	AnyView, App, Context, FocusHandle, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
-	Styled, WeakFocusHandle, Window, actions, deferred, div, px,
+	Styled, WeakFocusHandle, Window, actions, deferred, div, px, rems,
 };
-use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Sizable};
+use gpui_component::ActiveTheme as _;
 
 const KEY_CONTEXT: &str = "TextPopup";
 const OVERLAY_PRIORITY: usize = 2;
@@ -138,14 +138,12 @@ impl TextPopup {
 					.absolute()
 					.top_3()
 					.right_3()
-					.h(px(24.))
+					.h(rems(Bico::SIZE_REM))
 					.flex()
 					.items_center()
 					// -- Content
 					.child(
-						Button::new("close-text-popup")
-							.xsmall()
-							.label("x")
+						Bico::new("close-text-popup", "x")
 							.tooltip("Close text popup (Esc)")
 							.on_click(cx.listener(|this, _, win, cx| this.close(win, cx))),
 					),

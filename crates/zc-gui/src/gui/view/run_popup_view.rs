@@ -1,11 +1,10 @@
 use super::bench_state::BenchState;
 use crate::gui::assets::AppIcon;
+use crate::gui::comp::Bico;
 use gpui::{
 	App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-	StatefulInteractiveElement, Styled, Window, div, px,
+	StatefulInteractiveElement, Styled, Window, div, rems,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::{ActiveTheme as _, Disableable, Sizable};
 use zc_core::model::Id;
 use zc_router::RunRawResponse;
 
@@ -34,22 +33,14 @@ impl RunPopupView {
 
 /// Shared controls for the run status row and popup toolbar.
 impl RunPopupTab {
-	pub(super) fn button(self, selected: bool, available: bool, app: &App) -> Button {
+	pub(super) fn button(self, selected: bool, available: bool, app: &App) -> Bico {
 		let (id, tooltip, icon) = match self {
 			Self::Prompt => ("show-run-prompt", "Show submitted prompt", AppIcon::run_prompt()),
 			Self::Response => ("show-run-responses", "Show raw responses", AppIcon::run_response()),
 		};
-		let theme = app.theme();
-		let (button, foreground) = if selected {
-			(Button::new(id).primary(), theme.primary_foreground)
-		} else {
-			(Button::new(id).ghost(), theme.foreground)
-		};
-		button
-			.xsmall()
+		Bico::svg(id, icon, selected, app)
 			.tooltip(tooltip)
 			.disabled(!available)
-			.child(icon.size(px(14.)).flex_none().text_color(foreground))
 	}
 
 	pub(super) fn is_available(self, state: &BenchState) -> bool {
@@ -101,10 +92,10 @@ impl RunPopupView {
 			// -- Layout
 			.flex()
 			.flex_none()
-			.h(px(24.))
+			.h(rems(Bico::SIZE_REM))
 			.items_center()
 			.gap_1()
-			.pr(px(28.))
+			.pr(rems(Bico::SIZE_REM + 0.3))
 			// -- Content
 			.children([RunPopupTab::Prompt, RunPopupTab::Response].map(|tab| {
 				let selected = self.tab == tab;

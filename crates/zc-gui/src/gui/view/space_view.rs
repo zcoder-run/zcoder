@@ -5,7 +5,7 @@ use super::title_view::TitleView;
 use crate::gui::comp::TextPopup;
 use crate::gui::theme::{MONO_FONT_FAMILY, ThemeColors};
 use gpui::{
-	AppContext, Context, Entity, Hsla, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+	AppContext, Context, Entity, Focusable, Hsla, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
 	StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::Disableable;
@@ -17,10 +17,12 @@ use zc_router::RouterClient;
 
 pub(super) struct SpaceView {
 	attachment_error: Option<SharedString>,
+	prompt_focus_pending: bool,
 
 	// -- States
 	benches: Entity<BenchState>,
 	prompt: Entity<TextareaState>,
+	_bench_observation: Subscription,
 	_bench_subscription: Subscription,
 	_prompt_subscription: Subscription,
 
@@ -41,6 +43,9 @@ impl SpaceView {
 		// -- States
 		let benches = cx.new(|cx| BenchState::new(runtime, cx));
 		let prompt = cx.new(|cx| TextareaState::new(win, cx).auto_grow(1, 3).placeholder("Enter a prompt"));
+		let bench_observation = cx.observe_in(&benches, win, |this, _, win, cx| {
+			this.focus_prompt_if_ready(win, cx);
+		});
 		let prompt_subscription = cx.subscribe(&prompt, |this, _, event, cx| {
 			if matches!(event, InputEvent::PressEnter { secondary: true, .. }) {
 				this.submit_prompt(cx);
@@ -67,8 +72,10 @@ impl SpaceView {
 		let text_popup = cx.new(TextPopup::new);
 		Self {
 			attachment_error: None,
+			prompt_focus_pending: false,
 			benches,
 			prompt,
+			_bench_observation: bench_observation,
 			_bench_subscription: bench_subscription,
 			_prompt_subscription: prompt_subscription,
 			title,
@@ -80,8 +87,9 @@ impl SpaceView {
 
 /// Connection status.
 impl SpaceView {
-	pub(super) fn connect(&mut self, client: RouterClient, cx: &mut Context<Self>) {
+	pub(super) fn connect(&mut self, client: RouterClient, focus_prompt: bool, cx: &mut Context<Self>) {
 		self.attachment_error = None;
+		self.prompt_focus_pending |= focus_prompt;
 		self.benches.update(cx, |state, cx| state.connect(client, cx));
 		cx.notify();
 	}
@@ -95,6 +103,14 @@ impl SpaceView {
 	pub(super) fn set_attachment_error(&mut self, error: Option<SharedString>, cx: &mut Context<Self>) {
 		self.attachment_error = error;
 		cx.notify();
+	}
+}
+
+/// Prompt focus.
+impl SpaceView {
+	pub(super) fn request_prompt_focus(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+		self.prompt_focus_pending = true;
+		self.focus_prompt_if_ready(win, cx);
 	}
 }
 
@@ -321,6 +337,20 @@ impl SpaceView {
 
 
 // region:    --- Support
+
+/// Deferred prompt focus.
+impl SpaceView {
+	fn focus_prompt_if_ready(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+		if !self.prompt_focus_pending || self.benches.read(cx).selected().is_none() {
+			return;
+		}
+		self.prompt_focus_pending = false;
+		if self.text_popup.read(cx).is_open() {
+			self.text_popup.update(cx, |popup, cx| popup.close(win, cx));
+		}
+		self.prompt.read(cx).focus_handle(cx).focus(win, cx);
+	}
+}
 
 /// Prompt submission.
 impl SpaceView {

@@ -1,11 +1,11 @@
 use super::super::app::TITLEBAR_H;
 use super::space_catalog_state::{SpaceCatalogState, SpaceCatalogStatus};
 use crate::gui::assets::AppIcon;
-use crate::gui::comp::popup;
+use crate::gui::comp::{Bico, popup};
 use crate::gui::global::UiPrefsState;
 use crate::gui::theme::{ThemeColors, ThemeMode};
 use gpui::{
-	Context, Entity, EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render, SharedString,
+	App, Context, Entity, EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render, SharedString,
 	StatefulInteractiveElement, Styled, Transformation, Window, div, percentage, px,
 };
 use gpui_component::ActiveTheme as _;
@@ -31,6 +31,10 @@ pub(super) struct SpaceSelected {
 
 pub(super) fn short_space_name(name: &str) -> &str {
 	Path::new(name).file_name().and_then(|part| part.to_str()).unwrap_or(name)
+}
+
+pub(super) fn workspace_header_height(app: &App) -> Pixels {
+	px(TITLEBAR_H).max(app.theme().font_size * (Bico::SIZE_REM + 0.4))
 }
 
 /// Constructor
@@ -89,7 +93,7 @@ impl TitleView {
 		div()
 			// -- Layout
 			.relative()
-			.h(px(TITLEBAR_H))
+			.h(workspace_header_height(cx))
 			.w_full()
 			.flex_none()
 			.flex()
@@ -136,34 +140,32 @@ impl TitleView {
 	}
 
 	fn div_theme_toggle(&self, cx: &Context<Self>) -> impl IntoElement {
-		let theme = cx.theme();
-		let icon = match UiPrefsState::color_mode(cx) {
-			ThemeMode::Dark => AppIcon::theme_dark(),
-			ThemeMode::Light => AppIcon::theme_light(),
+		let (icon, tooltip) = match UiPrefsState::color_mode(cx) {
+			ThemeMode::Dark => (AppIcon::theme_dark(), "Switch to light mode"),
+			ThemeMode::Light => (AppIcon::theme_light(), "Switch to dark mode"),
 		};
-		let hover_background = cx.global::<ThemeColors>().base.bkg_hover;
 
 		div()
 			// -- Identity
-			.id("theme-toggle")
+			.id("theme-toggle-anchor")
 			// -- Layout
 			.absolute()
-			.top(px((TITLEBAR_H - 22.) / 2.))
+			.top_0()
 			.right(px(8.))
-			.size(px(22.))
+			.h_full()
 			.flex()
 			.items_center()
 			.justify_center()
 			// -- Style
-			.bg(theme.background)
-			.rounded_full()
-			.cursor_pointer()
+			.text_color(cx.theme().foreground)
 			// -- Content
-			.child(icon.size(px(14.)).text_color(theme.foreground))
+			.child(
+				Bico::svg("theme-toggle", icon, false, cx)
+					.tooltip(tooltip)
+					.on_click(|_, _, app| UiPrefsState::toggle_color_mode(app)),
+			)
 			// -- Behavior
-			.hover(move |style| style.bg(hover_background))
 			.on_mouse_down(MouseButton::Left, |_, _, app| app.stop_propagation())
-			.on_click(|_, _, app| UiPrefsState::toggle_color_mode(app))
 	}
 
 	fn div_space_menu(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -201,7 +203,7 @@ impl TitleView {
 			.occlude();
 
 		popup(
-			px(TITLEBAR_H),
+			workspace_header_height(cx),
 			SPACE_MENU_WIDTH,
 			menu,
 			// -- Behavior

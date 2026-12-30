@@ -38,9 +38,9 @@ impl RootView {
 		// -- Subviews
 		let title = cx.new(|_| TitleView::new(space_name, catalog));
 		let space = cx.new(|cx| SpaceView::new(title.clone(), io.runtime.clone(), win, cx));
-		space.update(cx, |view, cx| view.connect(client.clone(), cx));
-		let title_subscription = cx.subscribe(&title, |this, _, event: &SpaceSelected, cx| {
-			this.select_space(event.id, event.dir.clone(), None, cx);
+		space.update(cx, |view, cx| view.connect(client.clone(), true, cx));
+		let title_subscription = cx.subscribe_in(&title, win, |this, _, event: &SpaceSelected, win, cx| {
+			this.select_space(event.id, event.dir.clone(), None, win, cx);
 		});
 		let space_id = client.space_id();
 		release_unused_receivers(&client);
@@ -59,17 +59,25 @@ impl RootView {
 
 /// Workspace selection and recovery.
 impl RootView {
-	pub(in crate::gui) fn switch_space(&mut self, req: AppActivateReq, cx: &mut Context<Self>) {
-		self.select_space(req.space_id, req.space_dir, Some(req.deadline), cx);
+	pub(in crate::gui) fn switch_space(&mut self, req: AppActivateReq, win: &mut Window, cx: &mut Context<Self>) {
+		self.select_space(req.space_id, req.space_dir, Some(req.deadline), win, cx);
 	}
 
-	fn select_space(&mut self, id: Id, dir: String, deadline: Option<AppDeadline>, cx: &mut Context<Self>) {
+	fn select_space(
+		&mut self,
+		id: Id,
+		dir: String,
+		deadline: Option<AppDeadline>,
+		win: &mut Window,
+		cx: &mut Context<Self>,
+	) {
 		if deadline.is_some_and(|deadline| deadline.remaining().is_err()) {
 			return;
 		}
 		if self.client.is_some() && self.space_id == Some(id) {
 			self.attach_task = None;
 			self.set_attachment_error(None, cx);
+			self.space.update(cx, |view, cx| view.request_prompt_focus(win, cx));
 			return;
 		}
 		self.attach(dir, Some(id), deadline, cx);
@@ -117,7 +125,7 @@ impl RootView {
 				let retry = expected_id.is_none() && result.is_err();
 				if view.update(cx, |view, cx| {
 					match result {
-						Ok(client) => view.install_space(&dir, client, cx),
+						Ok(client) => view.install_space(&dir, client, expected_id.is_some(), cx),
 						Err(err) => view.set_attachment_error(Some(format!("Could not attach {dir}: {err}").into()), cx),
 					}
 				}).is_err() || !retry {
@@ -131,14 +139,14 @@ impl RootView {
 		}));
 	}
 
-	fn install_space(&mut self, dir: &str, client: RouterClient, cx: &mut Context<Self>) {
+	fn install_space(&mut self, dir: &str, client: RouterClient, focus_prompt: bool, cx: &mut Context<Self>) {
 		let space_id = client.space_id();
 		if self.space_id != space_id {
 			self.title.update(cx, |view, cx| view.set_space_name(short_space_name(dir).into(), cx));
 		}
 		self.space_dir = dir.to_owned();
 		self.space_id = space_id;
-		self.space.update(cx, |view, cx| view.connect(client.clone(), cx));
+		self.space.update(cx, |view, cx| view.connect(client.clone(), focus_prompt, cx));
 		release_unused_receivers(&client);
 		self.client = Some(client);
 	}

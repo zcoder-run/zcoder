@@ -1,5 +1,6 @@
 use super::bench_state::BenchState;
-use crate::gui::app::TITLEBAR_H;
+use super::title_view::workspace_header_height;
+use crate::gui::comp::Bico;
 use crate::gui::theme::ThemeColors;
 use gpui::{
 	Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement,
@@ -68,37 +69,21 @@ impl Render for SpaceNavView {
 /// Sub Divs
 impl SpaceNavView {
 	fn div_nav_header(&self, state: &BenchState, cx: &Context<Self>) -> impl IntoElement {
-		let colors = cx.global::<ThemeColors>();
-		let enabled = state.can_create_bench();
-		let hover = colors.side_bar.bkg_hover;
-		let button = div()
+		let button = Bico::new("create-bench", "+")
 			// -- Identity
-			.id("create-bench")
 			// -- Layout
-			.size(px(22.))
-			.flex()
-			.items_center()
-			.justify_center()
 			// -- Style
-			.rounded_full()
-			.bg(colors.side_bar.bkg_selected_row)
-			.text_color(if enabled { colors.base.ico_default } else { colors.base.ico_disabled })
 			// -- Content
-			.child("+");
-		let button = if enabled {
-			button
-				.cursor_pointer()
+			.tooltip("Create bench");
+		let button = button.disabled(!state.can_create_bench());
+		let button = button
 				// -- Behavior
-				.hover(move |style| style.bg(hover))
 				.on_click(cx.listener(|this, _, _, cx| {
 					this.benches.update(cx, BenchState::create_bench);
-				}))
-		} else {
-			button
-		};
+				}));
 		div()
 			// -- Layout
-			.h(px(TITLEBAR_H))
+			.h(workspace_header_height(cx))
 			.flex_none()
 			.flex()
 			.items_center()
