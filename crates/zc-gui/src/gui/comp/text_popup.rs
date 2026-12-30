@@ -1,0 +1,161 @@
+use gpui::{
+	AnyView, App, Context, FocusHandle, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
+	Styled, WeakFocusHandle, Window, actions, deferred, div, px,
+};
+use gpui_component::button::Button;
+use gpui_component::{ActiveTheme as _, Sizable};
+
+const KEY_CONTEXT: &str = "TextPopup";
+const OVERLAY_PRIORITY: usize = 2;
+
+actions!(text_popup, [Dismiss, KeepFocus]);
+
+pub(in crate::gui) struct TextPopup {
+	focus: FocusHandle,
+	previous_focus: Option<WeakFocusHandle>,
+	content: Option<AnyView>,
+}
+
+pub(in crate::gui) fn bind_text_popup_keys(app: &mut App) {
+	app.bind_keys([
+		KeyBinding::new("escape", Dismiss, Some(KEY_CONTEXT)),
+		KeyBinding::new("enter", Dismiss, Some(KEY_CONTEXT)),
+		KeyBinding::new("space", Dismiss, Some(KEY_CONTEXT)),
+		KeyBinding::new("tab", KeepFocus, Some(KEY_CONTEXT)),
+		KeyBinding::new("shift-tab", KeepFocus, Some(KEY_CONTEXT)),
+	]);
+}
+
+/// Constructor.
+impl TextPopup {
+	pub(in crate::gui) fn new(cx: &mut Context<Self>) -> Self {
+		Self {
+			focus: cx.focus_handle(),
+			previous_focus: None,
+			content: None,
+		}
+	}
+}
+
+/// Modal lifecycle.
+impl TextPopup {
+	pub(in crate::gui) fn open(&mut self, content: AnyView, win: &mut Window, cx: &mut Context<Self>) {
+		if !self.is_open() {
+			self.previous_focus = win.focused(cx).map(|focus| focus.downgrade());
+		}
+		self.content = Some(content);
+		win.focus(&self.focus, cx);
+		cx.notify();
+	}
+
+	pub(in crate::gui) fn close(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+		if self.content.take().is_none() {
+			return;
+		}
+		let previous_focus = self.previous_focus.take().and_then(|focus| focus.upgrade());
+		if let Some(focus) = previous_focus {
+			win.focus(&focus, cx);
+		} else {
+			win.blur(cx);
+		}
+		cx.notify();
+	}
+
+	pub(in crate::gui) fn is_open(&self) -> bool {
+		self.content.is_some()
+	}
+}
+
+/// Rendering.
+impl Render for TextPopup {
+	fn render(&mut self, _win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+		let theme = cx.theme();
+		let backdrop = theme.background.opacity(0.7);
+		div()
+			// -- Layout
+			.absolute()
+			.inset_0()
+			// -- Content
+			.children(self.content.as_ref().map(|content| {
+				deferred(
+					div()
+						// -- Layout
+						.size_full()
+						.flex()
+						.items_center()
+						.justify_center()
+						.p_4()
+						// -- Style
+						.bg(backdrop)
+						// -- Content
+						.child(self.div_panel(content.clone(), cx))
+						// -- Behavior
+						.occlude()
+						.key_context(KEY_CONTEXT)
+						.on_action(cx.listener(|this, _: &Dismiss, win, cx| {
+							cx.stop_propagation();
+							this.close(win, cx);
+						}))
+						.on_action(cx.listener(|this, _: &KeepFocus, win, cx| {
+							cx.stop_propagation();
+							win.focus(&this.focus, cx);
+						}))
+						.on_scroll(|_, _, app| app.stop_propagation()),
+				)
+				.with_priority(OVERLAY_PRIORITY)
+			}))
+	}
+}
+
+/// Sub Divs
+impl TextPopup {
+	fn div_panel(&self, content: AnyView, cx: &Context<Self>) -> impl IntoElement {
+		let theme = cx.theme();
+		div()
+			// -- Layout
+			.relative()
+			.w_full()
+			.max_w(px(760.))
+			.h_full()
+			.max_h(px(640.))
+			.min_h_0()
+			.flex()
+			.flex_col()
+			.gap_2()
+			.p_3()
+			// -- Style
+			.bg(theme.popover)
+			.text_color(theme.popover_foreground)
+			.border_1()
+			.border_color(theme.border)
+			.rounded_lg()
+			.shadow_lg()
+			// -- Content
+			.child(content)
+			.child(
+				div()
+					// -- Layout
+					.absolute()
+					.top_3()
+					.right_3()
+					.h(px(24.))
+					.flex()
+					.items_center()
+					// -- Content
+					.child(
+						Button::new("close-text-popup")
+							.xsmall()
+							.label("x")
+							.tooltip("Close text popup (Esc)")
+							.on_click(cx.listener(|this, _, win, cx| this.close(win, cx))),
+					),
+			)
+			.child(
+				div()
+					// -- Identity
+					.id("text-popup-body")
+					// -- Behavior
+					.track_focus(&self.focus),
+			)
+	}
+}

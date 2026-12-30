@@ -125,6 +125,11 @@ async fn run_model_rpc_stub(mut model_rpc_cmd_rx: ModelRpcCmdRx, attached_space_
 				};
 				res_tx.send(ModelRpcReply::RunLatestForBench(reply));
 			}
+			ModelRpcCmd::RunRawResponses { res_tx, .. } => {
+				res_tx.send(ModelRpcReply::RunRawResponses(Err(ModelRpcError::custom(
+					"raw responses are not supported by the TUI test stub",
+				))));
+			}
 		}
 	}
 }

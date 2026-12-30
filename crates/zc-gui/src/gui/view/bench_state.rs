@@ -3,7 +3,7 @@ use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task};
 use std::time::Duration;
 use tokio::runtime::Handle;
 use zc_core::model::{Bench, EpochUs, Id, Run};
-use zc_router::RouterClient;
+use zc_router::{RouterClient, RunRawResponse};
 
 const RUN_METRICS_INTERVAL: Duration = Duration::from_millis(200);
 
@@ -14,6 +14,8 @@ pub(super) struct BenchState {
 	benches: Vec<Bench>,
 	selected: Option<Id>,
 	run: Option<Run>,
+	raw_responses: Vec<RunRawResponse>,
+	raw_response_task: Option<Task<()>>,
 	run_metrics_tick: Option<Task<()>>,
 	catalog: Refresh,
 	latest: Refresh,
@@ -26,6 +28,7 @@ pub(super) struct BenchState {
 
 pub(super) enum BenchStateEvent {
 	SelectionChanged,
+	DisplayedRunChanged,
 	PromptAccepted(String),
 }
 
@@ -46,6 +49,8 @@ impl BenchState {
 			benches: Vec::new(),
 			selected: None,
 			run: None,
+			raw_responses: Vec::new(),
+			raw_response_task: None,
 			run_metrics_tick: None,
 			catalog: Refresh::default(),
 			latest: Refresh::default(),
@@ -78,6 +83,7 @@ impl BenchState {
 	pub(super) fn disconnect(&mut self, cx: &mut Context<Self>) {
 		self.fmc.update(cx, |fmc, _| fmc.disconnect());
 		self.connected = false;
+		self.clear_raw_responses();
 		self.run_metrics_tick = None;
 		self.catalog = Refresh::default();
 		self.latest = Refresh::default();
@@ -168,6 +174,10 @@ impl BenchState {
 		self.run.as_ref()
 	}
 
+	pub(super) fn raw_responses(&self) -> &[RunRawResponse] {
+		&self.raw_responses
+	}
+
 	pub(super) fn run_elapsed_seconds(&self) -> Option<f64> {
 		let run = self.run.as_ref()?;
 		let end_us = run
@@ -239,6 +249,7 @@ impl BenchState {
 		}
 		self.selected = selected;
 		self.run = None;
+		self.clear_raw_responses();
 		self.run_metrics_tick = None;
 		self.latest = Refresh::default();
 		self.submission = None;
@@ -286,6 +297,7 @@ impl BenchState {
 	}
 
 	fn refresh_latest(&mut self, cx: &mut Context<Self>) {
+		self.clear_raw_responses();
 		if self.latest.task.is_some() {
 			self.latest.dirty = true;
 			return;
@@ -300,21 +312,53 @@ impl BenchState {
 			let reply = reply.await;
 			let _ = state.update(cx, |this, cx| {
 				this.latest.task = None;
+				let dirty = std::mem::take(&mut this.latest.dirty);
 				match reply {
 					Ok(run) => {
+						let changed = this.run.as_ref().map(|run| run.id) != run.as_ref().map(|run| run.id);
 						this.run = run;
 						this.latest.error = None;
 						this.sync_run_metrics_tick(cx);
+						if changed {
+							cx.emit(BenchStateEvent::DisplayedRunChanged);
+						}
+						if !dirty {
+							this.refresh_raw_responses(cx);
+						}
 					}
 					Err(err) => this.latest.error = Some(err),
 				}
-				if std::mem::take(&mut this.latest.dirty) {
+				if dirty {
 					this.refresh_latest(cx);
 				}
 				cx.notify();
 			});
 		}));
 		cx.notify();
+	}
+
+	fn clear_raw_responses(&mut self) {
+		self.raw_response_task = None;
+		self.raw_responses.clear();
+	}
+
+	fn refresh_raw_responses(&mut self, cx: &mut Context<Self>) {
+		let Some(run_id) = self.run.as_ref().map(|run| run.id) else {
+			return;
+		};
+		let Some(reply) = self.fmc.read(cx).raw_responses(run_id, cx) else {
+			return;
+		};
+		self.raw_response_task = Some(cx.spawn(async move |state, cx| {
+			let reply = reply.await;
+			let _ = state.update(cx, |this, cx| {
+				if this.run.as_ref().is_some_and(|run| run.id == run_id) {
+					this.raw_response_task = None;
+					this.raw_responses = reply.unwrap_or_default();
+					cx.notify();
+				}
+			});
+		}));
 	}
 
 	fn sync_run_metrics_tick(&mut self, cx: &mut Context<Self>) {

@@ -4,8 +4,8 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use zc_core::model::{Bench, EntityType, Id, Run};
 use zc_router::{
-	ExecCmd, ModelRpcResult, RouterClient, RouterMsgData, bench_create_numbered, bench_list_active, run_latest_for_bench,
-	submit_prompt,
+	ExecCmd, ModelRpcResult, RouterClient, RouterMsgData, RunRawResponse, bench_create_numbered, bench_list_active,
+	run_latest_for_bench, run_raw_responses, submit_prompt,
 };
 
 pub(in crate::gui) struct BenchFmc {
@@ -87,6 +87,16 @@ impl BenchFmc {
 	pub(in crate::gui) fn latest(&self, bench_id: Id, app: &App) -> Option<Task<BenchRpcResult<Option<Run>>>> {
 		self.request(app, "Could not load the latest run in time.", async move |client| {
 			run_latest_for_bench(&client, bench_id).await
+		})
+	}
+
+	pub(in crate::gui) fn raw_responses(
+		&self,
+		run_id: Id,
+		app: &App,
+	) -> Option<Task<BenchRpcResult<Vec<RunRawResponse>>>> {
+		self.request(app, "Could not load the raw responses in time.", async move |client| {
+			run_raw_responses(&client, run_id).await
 		})
 	}
 

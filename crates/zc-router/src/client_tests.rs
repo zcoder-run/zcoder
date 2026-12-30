@@ -502,6 +502,55 @@ mod uds_tests {
 	}
 
 	#[tokio::test]
+	async fn test_router_client_run_raw_responses_uses_attached_workspace() -> Result<()> {
+		// -- Setup & Fixtures
+		use crate::{RunRawResponse, run_raw_responses};
+
+		let (socket_path, _watch, mut rpc_rx, _model_tx) =
+			start_server("zc-router-test-uds-raw-responses.sock", Arc::new(PathStubResolver)).await?;
+		let owner = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-a")).await?;
+		let other = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-b")).await?;
+		let owner_space = owner.space_id().ok_or("missing owner space")?;
+		assert_ne!(other.space_id(), Some(owner_space));
+		let run_id = Id::try_from("00000000-0000-0000-0000-000000000005".to_string())?;
+		let expected = vec![RunRawResponse {
+			call_number: 2,
+			raw_text: "First line\n\n<AIPROG>\nreturn 42\n</AIPROG>\n".into(),
+		}];
+		let stored = expected.clone();
+		tokio::spawn(async move {
+			while let Ok(ModelRpcCmd::RunRawResponses {
+				space_id,
+				run_id: target,
+				res_tx,
+			}) = rpc_rx.recv().await
+			{
+				let responses = if space_id == Some(owner_space) && target == run_id {
+					stored.clone()
+				} else {
+					Vec::new()
+				};
+				res_tx.send(ModelRpcReply::RunRawResponses(Ok(responses)));
+			}
+		});
+
+		// -- Exec
+		let wait = Duration::from_secs(1);
+		let responses = tokio::time::timeout(wait, run_raw_responses(&owner, run_id)).await??;
+		let mut msg = RouterMsg::new(RouterMsgData::ModelRpcReq(crate::ModelRpcReq::RunRawResponses { run_id }));
+		msg.space_id = owner_space;
+		let (res_tx, res_rx) = new_once("test_raw_responses_attached_workspace");
+		other.register_pending(msg.msg_id, res_tx)?;
+		other.send(msg).await?;
+		let reply = tokio::time::timeout(wait, res_rx.recv()).await??;
+
+		// -- Check
+		assert_eq!(responses, expected);
+		assert!(matches!(reply, ModelRpcReply::RunRawResponses(Ok(responses)) if responses.is_empty()));
+		Ok(())
+	}
+
+	#[tokio::test]
 	async fn test_router_client_uds_attach_err() -> Result<()> {
 		let resolver = Arc::new(StubResolver {
 			id: Id::default(),

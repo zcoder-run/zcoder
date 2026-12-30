@@ -8,7 +8,7 @@ use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKin
 use ratatui::layout::Position;
 use zc_core::exec::{ExecCmd, ExecEvent};
 use zc_core::model::{Aixc, EntityAction, EntityType, ModelChangeEvent};
-use zc_router::{RouterClient, air_get, bench_get_default, run_latest_for_bench, submit_prompt};
+use zc_router::{RouterClient, aixc_get, bench_get_default, run_latest_for_bench, submit_prompt};
 
 /// return `true` if needs quit
 pub async fn handle_tui_event(
@@ -221,8 +221,8 @@ pub async fn handle_model_event(
 				&& model_event.action != EntityAction::Deleted
 				&& let Some(air_id) = model_event.id
 			{
-				match air_get(client, air_id).await {
-					Ok(Some(air)) if air.run_id == run_id => apply_air_state(state, &air),
+				match aixc_get(client, air_id).await {
+					Ok(Some(air)) if air.run_id == run_id => apply_aixc_state(state, &air),
 					Ok(_) => (),
 					Err(err) => tracing::warn!("Failed to refresh AI work: {err}"),
 				}
@@ -247,7 +247,7 @@ async fn refresh_latest_result(state: &mut TuiState, client: &RouterClient) {
 
 /// Applies an Air row change to the TUI state by projecting it into the AI work
 /// started or done phase.
-fn apply_air_state(state: &mut TuiState, air: &Aixc) {
+fn apply_aixc_state(state: &mut TuiState, air: &Aixc) {
 	let model = air.model_ov.clone().or(air.model_upstream.clone());
 	let start_us = air.ai_start.or(air.start).unwrap_or(air.ctime).as_i64();
 

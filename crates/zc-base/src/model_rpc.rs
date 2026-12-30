@@ -1,5 +1,7 @@
 use crate::model::{AixcBmc, BenchBmc, Id, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager};
-use zc_router::{ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, ModelRpcResult, WorkspaceCatalogEntry};
+use zc_router::{
+	ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, ModelRpcResult, RunRawResponse, WorkspaceCatalogEntry,
+};
 
 // region:    --- Model RPC Handler
 
@@ -90,6 +92,25 @@ async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
 				Err(err) => Err(err),
 			};
 			res_tx.send(ModelRpcReply::RunLatestForBench(reply));
+		}
+		ModelRpcCmd::RunRawResponses {
+			space_id,
+			run_id,
+			res_tx,
+		} => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => RunBmc::raw_responses(mm, space_id, run_id)
+					.await
+					.map(|responses| {
+						responses
+							.into_iter()
+							.map(|(call_number, raw_text)| RunRawResponse { call_number, raw_text })
+							.collect()
+					})
+					.map_err(map_model_err),
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::RunRawResponses(reply));
 		}
 	}
 }

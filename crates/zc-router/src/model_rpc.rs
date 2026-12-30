@@ -33,6 +33,9 @@ pub enum ModelRpcReq {
 		bench_id: Id,
 	},
 	BenchCreateNumbered,
+	RunRawResponses {
+		run_id: Id,
+	},
 }
 
 impl ModelRpcReq {
@@ -57,6 +60,11 @@ impl ModelRpcReq {
 				res_tx,
 			},
 			ModelRpcReq::BenchCreateNumbered => ModelRpcCmd::BenchCreateNumbered { space_id, res_tx },
+			ModelRpcReq::RunRawResponses { run_id } => ModelRpcCmd::RunRawResponses {
+				space_id,
+				run_id,
+				res_tx,
+			},
 		}
 	}
 }
@@ -121,6 +129,12 @@ pub enum ModelRpcCmd {
 		space_id: Option<Id>,
 		res_tx: OnceTx<ModelRpcReply>,
 	},
+
+	RunRawResponses {
+		space_id: Option<Id>,
+		run_id: Id,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
 }
 
 /// Reply payload returned for a [`ModelRpcCmd`].
@@ -141,6 +155,14 @@ pub enum ModelRpcReply {
 	RunLatestForBench(ModelRpcResult<Option<Run>>),
 	PromptAccepted(ModelRpcResult<Id>),
 	BenchCreateNumbered(ModelRpcResult<Bench>),
+	RunRawResponses(ModelRpcResult<Vec<RunRawResponse>>),
+}
+
+/// Raw model response text and its original call sequence within a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunRawResponse {
+	pub call_number: i64,
+	pub raw_text: String,
 }
 
 /// A persisted workspace and its attachment status at the time of the reply.
@@ -200,8 +222,8 @@ pub async fn run_list(client: &RouterClient, options: ListRunOptions) -> ModelRp
 }
 
 /// Requests an air by id through the router client and awaits the single-use reply.
-pub async fn air_get(client: &RouterClient, id: Id) -> ModelRpcResult<Option<Aixc>> {
-	let (res_tx, res_rx) = new_once("model_rpc_air_get");
+pub async fn aixc_get(client: &RouterClient, id: Id) -> ModelRpcResult<Option<Aixc>> {
+	let (res_tx, res_rx) = new_once("model_rpc_aixc_get");
 	let req = ModelRpcReq::AirGet { id };
 	match request(client, req, res_tx, res_rx).await? {
 		ModelRpcReply::Air(reply) => reply,
@@ -271,6 +293,15 @@ pub async fn run_latest_for_bench(client: &RouterClient, bench_id: Id) -> ModelR
 	match request(client, ModelRpcReq::RunLatestForBench { bench_id }, res_tx, res_rx).await? {
 		ModelRpcReply::RunLatestForBench(reply) => reply,
 		_ => Err(ModelRpcError::custom("unexpected reply for run_latest_for_bench")),
+	}
+}
+
+/// Reads raw responses in call order for a run in the attached workspace.
+pub async fn run_raw_responses(client: &RouterClient, run_id: Id) -> ModelRpcResult<Vec<RunRawResponse>> {
+	let (res_tx, res_rx) = new_once("model_rpc_run_raw_responses");
+	match request(client, ModelRpcReq::RunRawResponses { run_id }, res_tx, res_rx).await? {
+		ModelRpcReply::RunRawResponses(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for run_raw_responses")),
 	}
 }
 

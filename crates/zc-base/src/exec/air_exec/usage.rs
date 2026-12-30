@@ -59,7 +59,7 @@ mod tests {
 	use genai::chat::{CompletionTokensDetails, PromptTokensDetails, Usage};
 
 	#[test]
-	fn test_air_exec_extract_usage_metrics_full() -> Result<()> {
+	fn test_aixc_exec_extract_usage_metrics_full() -> Result<()> {
 		// -- Setup & Fixtures
 		let usage = Usage {
 			prompt_tokens: Some(100),
@@ -93,7 +93,7 @@ mod tests {
 	}
 
 	#[test]
-	fn test_air_exec_extract_usage_metrics_empty() -> Result<()> {
+	fn test_aixc_exec_extract_usage_metrics_empty() -> Result<()> {
 		// -- Setup & Fixtures
 		let usage = Usage {
 			prompt_tokens: None,

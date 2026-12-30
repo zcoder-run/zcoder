@@ -1,6 +1,8 @@
 use super::bench_state::{BenchState, BenchStateEvent};
+use super::run_popup_view::{RunPopupTab, RunPopupView};
 use super::space_nav_view::SpaceNavView;
 use super::title_view::TitleView;
+use crate::gui::comp::TextPopup;
 use crate::gui::theme::{MONO_FONT_FAMILY, ThemeColors};
 use gpui::{
 	AppContext, Context, Entity, Hsla, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
@@ -10,6 +12,7 @@ use gpui_component::Disableable;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use tokio::runtime::Handle;
+use zc_core::model::Id;
 use zc_router::RouterClient;
 
 pub(super) struct SpaceView {
@@ -24,6 +27,7 @@ pub(super) struct SpaceView {
 	// -- Subviews
 	title: Entity<TitleView>,
 	nav: Entity<SpaceNavView>,
+	text_popup: Entity<TextPopup>,
 }
 
 /// Constructor
@@ -43,8 +47,12 @@ impl SpaceView {
 			}
 		});
 		let bench_subscription = cx.subscribe_in(&benches, win, |this, _, event, win, cx| {
+			if matches!(event, BenchStateEvent::SelectionChanged | BenchStateEvent::DisplayedRunChanged) {
+				this.text_popup.update(cx, |popup, cx| popup.close(win, cx));
+			}
 			let clear = match event {
 				BenchStateEvent::SelectionChanged => true,
+				BenchStateEvent::DisplayedRunChanged => false,
 				BenchStateEvent::PromptAccepted(submitted) => {
 					this.prompt.read(cx).value().as_str() == submitted.as_str()
 				}
@@ -56,6 +64,7 @@ impl SpaceView {
 
 		// -- Subviews
 		let nav = cx.new(|_| SpaceNavView::new(benches.clone()));
+		let text_popup = cx.new(TextPopup::new);
 		Self {
 			attachment_error: None,
 			benches,
@@ -64,6 +73,7 @@ impl SpaceView {
 			_prompt_subscription: prompt_subscription,
 			title,
 			nav,
+			text_popup,
 		}
 	}
 }
@@ -92,8 +102,10 @@ impl SpaceView {
 impl Render for SpaceView {
 	fn render(&mut self, _win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let state = self.benches.read(cx);
+		let text_popup = self.text_popup.read(cx).is_open().then(|| self.text_popup.clone());
 		div()
 			// -- Layout
+			.relative()
 			.min_h_0()
 			.min_w_0()
 			.flex_1()
@@ -101,6 +113,7 @@ impl Render for SpaceView {
 			// -- Content
 			.child(self.nav.clone())
 			.child(self.div_main_pane(state, cx))
+			.children(text_popup)
 	}
 }
 
@@ -194,6 +207,7 @@ impl SpaceView {
 			.and_then(|run| run.prompt.as_ref())
 			.map(|prompt| self.div_run_block(colors.bar_prompt, prompt.clone()));
 		let work = run.map(|run| {
+			let run_id = run.id;
 			let status = if run.error.is_some() {
 				"Run failed."
 			} else if run.end.is_none() && run.end_state.is_none() {
@@ -219,7 +233,7 @@ impl SpaceView {
 				div()
 					// -- Layout
 					.flex()
-					.items_start()
+					.items_center()
 					.gap_2()
 					// -- Content
 					.child(
@@ -230,7 +244,22 @@ impl SpaceView {
 							// -- Content
 							.child(status),
 					)
-					.children(metrics),
+					.children(metrics)
+					.child(
+						div()
+							// -- Layout
+							.flex()
+							.flex_none()
+							.items_center()
+							.gap_1()
+							// -- Content
+							.children([RunPopupTab::Prompt, RunPopupTab::Response].map(|tab| {
+								tab.button(false, tab.is_available(state), cx)
+									.on_click(cx.listener(move |this, _, win, cx| {
+										this.show_run_popup(run_id, tab, win, cx);
+									}))
+							})),
+					),
 			)
 		});
 		let result = run.and_then(|run| {
@@ -311,6 +340,59 @@ fn format_run_metrics(cost: Option<f64>, elapsed_seconds: Option<f64>) -> Option
 	}
 }
 
+/// Run text actions.
+impl SpaceView {
+	fn show_run_popup(&self, run_id: Id, tab: RunPopupTab, win: &mut Window, cx: &mut Context<Self>) {
+		if let Some(view) = RunPopupView::new(self.benches.clone(), run_id, tab, cx) {
+			let content = cx.new(|_| view);
+			self.text_popup.update(cx, |popup, cx| popup.open(content.into(), win, cx));
+		}
+	}
+}
+
 // endregion: --- Support
 
  // region:    --- Tests
+
+#[cfg(test)]
+mod tests {
+	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
+
+	use super::super::run_popup_view::{available_prompt, format_raw_responses};
+	use zc_router::RunRawResponse;
+
+	#[test]
+	fn test_gui_view_space_view_available_prompt() -> Result<()> {
+		// -- Setup & Fixtures
+		let prompt = "  first line\nsecond line\n";
+		let cases = [(None, None), (Some(" \n\t"), None), (Some(prompt), Some(prompt))];
+
+		// -- Exec & Check
+		for (input, expected) in cases {
+			assert_eq!(available_prompt(input), expected);
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn test_gui_view_space_view_format_raw_responses() -> Result<()> {
+		// -- Setup & Fixtures
+		let responses = [
+			RunRawResponse { call_number: 2, raw_text: "\nfirst\n<AIProg>content</AIProg>\n".into() },
+			RunRawResponse { call_number: 5, raw_text: "  second\n".into() },
+		];
+
+		// -- Exec
+		let empty = format_raw_responses(&[]);
+		let single = format_raw_responses(&responses[..1]);
+		let multiple = format_raw_responses(&responses);
+
+		// -- Check
+		assert_eq!(empty, None);
+		assert_eq!(single.as_deref(), Some(responses[0].raw_text.as_str()));
+		assert_eq!(multiple.as_deref(), Some("Call 2\n\n\nfirst\n<AIProg>content</AIProg>\n\n\nCall 5\n\n  second\n"));
+		Ok(())
+	}
+}
+
+// endregion: --- Tests

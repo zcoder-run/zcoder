@@ -40,7 +40,7 @@ mod tests {
 	use genai::chat::Usage;
 
 	#[test]
-	fn test_air_exec_pricing_price_it_simple() -> Result<()> {
+	fn test_aixc_exec_pricing_price_it_simple() -> Result<()> {
 		// -- Setup & Fixtures
 		let usage = Usage {
 			prompt_tokens: Some(1000),
@@ -64,7 +64,7 @@ mod tests {
 	}
 
 	#[test]
-	fn test_air_exec_pricing_model_pricing_lookup() -> Result<()> {
+	fn test_aixc_exec_pricing_model_pricing_lookup() -> Result<()> {
 		// -- Setup & Fixtures
 		let model_iden = ModelIden::from((AdapterKind::OpenAI, "gpt-4o"));
 

@@ -19,6 +19,8 @@ impl AssetSource for AppAssets {
 
 const ICONS: &[(&str, &[u8])] = &[
 	(AppIcon::CHEVRON_DOWN, include_bytes!("icons/chevron-down.svg")),
+	(AppIcon::RUN_PROMPT, include_bytes!("icons/run-prompt.svg")),
+	(AppIcon::RUN_RESPONSE, include_bytes!("icons/run-response.svg")),
 	(AppIcon::THEME_DARK, include_bytes!("icons/theme-dark.svg")),
 	(AppIcon::THEME_LIGHT, include_bytes!("icons/theme-light.svg")),
 ];

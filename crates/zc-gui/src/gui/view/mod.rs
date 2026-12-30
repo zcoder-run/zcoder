@@ -2,6 +2,7 @@
 
 mod bench_state;
 mod root_view;
+mod run_popup_view;
 mod space_catalog_state;
 mod space_nav_view;
 mod space_view;

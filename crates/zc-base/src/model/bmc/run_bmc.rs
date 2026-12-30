@@ -6,6 +6,7 @@ use crate::model::{
 	AixcBmc, EntityAction, EntityType, Id, ModelChangeEvent, ModelManager, RelIds, Result, Run, RunForCreate,
 	RunForUpdate, get_model_bus,
 };
+use genai::chat::MessageContent;
 use modql::SqliteFromRow;
 use modql::filter::ListOptions;
 use rusqlite::params;
@@ -145,6 +146,35 @@ impl RunBmc {
 		mm.db().fetch_first(&sql, (space_id, bench_id)).await
 	}
 
+	/// Reads raw response text with its original call sequence for a run in the requested workspace.
+	pub(crate) async fn raw_responses(mm: &ModelManager, space_id: Id, run_id: Id) -> Result<Vec<(i64, String)>> {
+		let rows: Vec<StoredRunResponse> = mm
+			.db()
+			.fetch_all(
+				"SELECT x.idx AS call_number, a.content AS answer_json
+				 FROM run AS r
+				 JOIN aixc AS x ON x.run_id = r.id
+				 JOIN ucontent AS a ON a.id = x.answer_uc_id
+				 WHERE r.space_id = ?1 AND r.id = ?2
+				 ORDER BY x.idx ASC",
+				(space_id, run_id),
+			)
+			.await?;
+
+		let mut responses = Vec::with_capacity(rows.len());
+		for row in rows {
+			let content: MessageContent = serde_json::from_str(&row.answer_json).map_err(|err| {
+				format!("Cannot decode raw response for run {run_id}, call {}: {err}", row.call_number)
+			})?;
+			if let Some(text) = content.into_joined_texts()
+				&& !text.trim().is_empty()
+			{
+				responses.push((row.call_number, text));
+			}
+		}
+		Ok(responses)
+	}
+
 	pub async fn recompute_total_cost(mm: &ModelManager, run_id: Id) -> Result<f64> {
 		let airs = AixcBmc::list_for_run(mm, run_id).await?;
 		let total_cost: f64 = airs.iter().filter_map(|a| a.cost).sum();
@@ -160,6 +190,12 @@ impl RunBmc {
 // endregion: --- Bmc
 
 // region:    --- Support
+
+#[derive(SqliteFromRow)]
+struct StoredRunResponse {
+	call_number: i64,
+	answer_json: String,
+}
 
 const RUN_PROJECTION: &str = "
 	SELECT r.id, r.space_id, r.bench_id, r.ctime, r.mtime,

@@ -428,6 +428,42 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn test_model_run_bmc_raw_responses_scoped_and_ordered() -> Result<()> {
+		// -- Setup & Fixtures
+		use genai::chat::MessageContent;
+
+		let mm = get_model_manager()?;
+		let fixture = run_create_fixture(mm).await?;
+		let space_id = fixture.space_id;
+		let run_id = RunBmc::create(mm, fixture.clone()).await?;
+		let empty_run = RunBmc::create(
+			mm,
+			RunForCreate {
+				answer: Some("Processed answer only".into()),
+				..fixture
+			},
+		)
+		.await?;
+		let raw = " First line\n\n<AIPROG>\nreturn 42\n</AIPROG>\n";
+		for text in [Some(raw), None, Some(" \n "), Some("Last response")] {
+			let mut call = air_for_create(run_id);
+			call.answer_json = text.map(|text| serde_json::to_string(&MessageContent::from(text))).transpose()?;
+			AixcBmc::create_next(mm, run_id, call).await?;
+		}
+
+		// -- Exec
+		let responses = RunBmc::raw_responses(mm, space_id, run_id).await?;
+		let other_run = RunBmc::raw_responses(mm, space_id, empty_run).await?;
+		let other_space = RunBmc::raw_responses(mm, Id::default(), run_id).await?;
+
+		// -- Check
+		assert_eq!(responses, vec![(1, raw.into()), (4, "Last response".into())]);
+		assert!(other_run.is_empty());
+		assert!(other_space.is_empty());
+		Ok(())
+	}
+
+	#[tokio::test]
 	async fn test_model_air_bmc_model_event_on_create_and_update() -> Result<()> {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
