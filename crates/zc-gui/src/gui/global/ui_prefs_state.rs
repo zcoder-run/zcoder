@@ -1,4 +1,4 @@
-use crate::gui::theme::{ThemeMode, apply_component_rem_size, apply_component_theme};
+use crate::gui::theme::{ColorScheme, ThemeColors, ThemeMode, apply_component_rem_size};
 use gpui::{App, Global, Pixels, px};
 
 const DEFAULT_REM_SIZE: Pixels = px(20.);
@@ -14,8 +14,7 @@ pub(in crate::gui) struct UiPrefsState {
 impl UiPrefsState {
 	pub(in crate::gui) fn init(app: &mut App) {
 		app.set_global(Self::default());
-		apply_component_theme(app, Self::color_mode(app));
-		Self::apply_rem_size(app);
+		Self::apply_color_mode(app);
 	}
 }
 
@@ -31,8 +30,7 @@ impl UiPrefsState {
 			ThemeMode::Light => ThemeMode::Dark,
 		};
 		app.global_mut::<Self>().color_mode = mode;
-		apply_component_theme(app, mode);
-		Self::apply_rem_size(app);
+		Self::apply_color_mode(app);
 	}
 }
 
@@ -73,6 +71,12 @@ impl Global for UiPrefsState {}
 impl UiPrefsState {
 	fn adjust_zoom(&mut self, delta: Pixels) {
 		self.rem_size = (self.rem_size + delta).max(MIN_REM_SIZE);
+	}
+
+	fn apply_color_mode(app: &mut App) {
+		let scheme = ColorScheme::for_mode(Self::color_mode(app));
+		ThemeColors::set_scheme(app, &scheme);
+		Self::apply_rem_size(app);
 	}
 
 	fn apply_rem_size(app: &mut App) {

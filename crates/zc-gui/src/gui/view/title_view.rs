@@ -1,15 +1,20 @@
 use super::super::app::TITLEBAR_H;
 use super::space_catalog_state::{SpaceCatalogState, SpaceCatalogStatus};
 use crate::gui::assets::AppIcon;
+use crate::gui::comp::popup;
 use crate::gui::global::UiPrefsState;
-use crate::gui::theme::ThemeMode;
+use crate::gui::theme::{ThemeColors, ThemeMode};
 use gpui::{
-	Context, Entity, EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
+	Context, Entity, EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render, SharedString,
 	StatefulInteractiveElement, Styled, Transformation, Window, div, percentage, px,
 };
 use gpui_component::ActiveTheme as _;
+use std::path::{Component, Path};
 use zc_core::model::Id;
 use zc_router::WorkspaceCatalogEntry;
+
+const SPACE_MENU_WIDTH: Pixels = px(360.);
+const SPACE_PATH_MAX_FOLDERS: usize = 4;
 
 pub(super) struct TitleView {
 	space_name: SharedString,
@@ -51,6 +56,8 @@ impl Render for TitleView {
 	fn render(&mut self, _win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		div()
 			// -- Layout
+			.relative()
+			.w_full()
 			.flex_none()
 			.flex()
 			.flex_col()
@@ -58,13 +65,6 @@ impl Render for TitleView {
 			// -- Content
 			.child(self.div_titlebar(cx))
 			.children(self.menu_open.then(|| self.div_space_menu(cx)))
-			// -- Behavior
-			.on_mouse_down_out(cx.listener(|this, _, _, cx| {
-				if this.menu_open {
-					this.menu_open = false;
-					cx.notify();
-				}
-			}))
 	}
 }
 
@@ -98,6 +98,7 @@ impl TitleView {
 					.id("space-switcher")
 					// -- Layout
 					.min_w_0()
+					.max_w(SPACE_MENU_WIDTH)
 					.flex()
 					.items_center()
 					.gap_2()
@@ -169,13 +170,13 @@ impl TitleView {
 			SpaceCatalogStatus::Disconnected => Some("Space catalog disconnected.".into()),
 			SpaceCatalogStatus::Ready => None,
 		};
+		let home = std::env::home_dir();
 
-		div()
+		let menu = div()
 			// -- Identity
 			.id("space-menu")
 			// -- Layout
 			.w_full()
-			.max_w(px(360.))
 			.max_h(px(220.))
 			.overflow_y_scroll()
 			.p_1()
@@ -186,14 +187,39 @@ impl TitleView {
 			.rounded_md()
 			// -- Content
 			.children(status)
-			.children(catalog.entries().iter().map(|entry| self.div_space_row(entry, cx)))
+			.children(catalog.entries().iter().map(|entry| self.div_space_row(entry, home.as_deref(), cx)))
+			// -- Behavior
+			.occlude();
+
+		popup(
+			px(TITLEBAR_H),
+			SPACE_MENU_WIDTH,
+			menu,
+			// -- Behavior
+			cx.listener(|this, _, _, cx| {
+				if this.menu_open {
+					this.menu_open = false;
+					cx.notify();
+				}
+			}),
+		)
 	}
 
-	fn div_space_row(&self, entry: &WorkspaceCatalogEntry, cx: &Context<Self>) -> impl IntoElement {
+	fn div_space_row(&self, entry: &WorkspaceCatalogEntry, home: Option<&Path>, cx: &Context<Self>) -> impl IntoElement {
 		let id = entry.space.id;
 		let dir = entry.space.dir.clone();
-		let label = entry.space.label.clone().unwrap_or_else(|| dir.clone());
+		let path = Path::new(&dir);
+		let label = entry
+			.space
+			.label
+			.as_deref()
+			.filter(|label| !label.trim().is_empty())
+			.or_else(|| path.file_name().and_then(|name| name.to_str()))
+			.unwrap_or(&dir)
+			.to_owned();
+		let display_path = format_space_path(&dir, home);
 		let hover_color = cx.theme().border;
+		let muted = cx.global::<ThemeColors>().base.txt_muted;
 
 		div()
 			// -- Identity
@@ -213,10 +239,28 @@ impl TitleView {
 				div()
 					// -- Layout
 					.min_w_0()
+					.flex_1()
+					.flex()
+					.flex_col()
 					// -- Style
-					.truncate()
+					.text_color(cx.theme().foreground)
 					// -- Content
-					.child(if label == dir { label } else { format!("{label} ({dir})") }),
+					.child(
+						div()
+							// -- Style
+							.truncate()
+							// -- Content
+							.child(label),
+					)
+					.child(
+						div()
+							// -- Style
+							.truncate()
+							.text_sm()
+							.text_color(muted)
+							// -- Content
+							.child(display_path),
+					),
 			)
 			.children(entry.is_open.then(|| {
 				div()
@@ -239,3 +283,70 @@ impl TitleView {
 			}))
 	}
 }
+
+
+// region:    --- Support
+
+fn format_space_path(dir: &str, home: Option<&Path>) -> String {
+	let path = Path::new(dir);
+	let relative = home.and_then(|home| path.strip_prefix(home).ok());
+	let mut folders: Vec<_> = relative
+		.unwrap_or(path)
+		.components()
+		.rev()
+		.filter(|part| matches!(part, Component::Normal(_) | Component::ParentDir))
+		.take(SPACE_PATH_MAX_FOLDERS + 1)
+		.collect();
+
+	let truncated = folders.len() > SPACE_PATH_MAX_FOLDERS;
+	if !truncated && relative.is_none() {
+		return dir.to_owned();
+	}
+
+	folders.truncate(SPACE_PATH_MAX_FOLDERS);
+	let tail = folders
+		.iter()
+		.rev()
+		.map(|part| part.as_os_str().to_string_lossy())
+		.collect::<Vec<_>>()
+		.join("/");
+	let prefix = if relative.is_some() { "~/" } else { "" };
+	let omitted = if truncated { ".../" } else { "" };
+	format!("{prefix}{omitted}{tail}")
+}
+
+// endregion: --- Support
+
+// region:    --- Tests
+
+#[cfg(test)]
+mod tests {
+	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
+
+	use super::*;
+
+	#[test]
+	fn test_gui_view_title_view_format_space_path() -> Result<()> {
+		// -- Setup & Fixtures
+		let home = Path::new("/home/ada");
+		let cases = [
+			("/home/ada", "~/"),
+			("/home/ada/src/app", "~/src/app"),
+			("/home/ada/a/b/c/d", "~/a/b/c/d"),
+			("/home/ada/a/b/c/d/e", "~/.../b/c/d/e"),
+			("/home/ada-other/src", "/home/ada-other/src"),
+			("/srv/a/b/c/d", ".../a/b/c/d"),
+			("/srv/app", "/srv/app"),
+		];
+
+		// -- Exec & Check
+		for (dir, expected) in cases {
+			assert_eq!(format_space_path(dir, Some(home)), expected, "{dir}");
+		}
+		assert_eq!(format_space_path("/srv/app", None), "/srv/app");
+
+		Ok(())
+	}
+}
+
+// endregion: --- Tests

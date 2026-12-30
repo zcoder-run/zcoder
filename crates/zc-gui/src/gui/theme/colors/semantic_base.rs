@@ -1,0 +1,75 @@
+use super::ColorScheme;
+use gpui::Hsla;
+
+#[allow(dead_code)]
+pub(in crate::gui) struct BaseColors {
+	// -- Shared chrome and foregrounds
+	pub txt_primary: Hsla,
+	pub win_border: Hsla,
+	pub win_background: Hsla,
+	pub bkg_switcher: Hsla,
+	pub txt_switcher_inactive: Hsla,
+
+	// -- Shared content and navigation surfaces
+	pub bkg_navigation: Hsla,
+	pub bkg_content: Hsla,
+	pub bkg_surface_raised: Hsla,
+	pub bkg_surface_emphasized: Hsla,
+
+	// -- Shared text hierarchy
+	pub txt_content: Hsla,
+	pub txt_emphasis: Hsla,
+	pub txt_secondary: Hsla,
+	pub txt_muted: Hsla,
+
+	// -- Shared input and interaction colors
+	pub bkg_input: Hsla,
+	pub bdr_input: Hsla,
+	pub txt_placeholder: Hsla,
+	pub bkg_hover: Hsla,
+	pub bkg_selected: Hsla,
+	pub bkg_selected_hover: Hsla,
+	pub txt_selected: Hsla,
+	pub bkg_accent: Hsla,
+
+	// -- Icon colors by interaction state
+	pub ico_default: Hsla,
+	pub ico_active: Hsla,
+	pub ico_disabled: Hsla,
+}
+
+/// Scheme mapping
+impl BaseColors {
+	pub(super) fn from_scheme(s: &ColorScheme) -> Self {
+		Self {
+			txt_primary: s.dl(s.chrome.s100(), s.chrome.s900()),
+			win_border: s.dl(s.chrome.s950(), s.chrome.s200()),
+			win_background: s.dl(s.chrome.s900(), s.chrome.s050()),
+			bkg_switcher: s.dl(s.chrome.s950(), s.chrome.s100()),
+			txt_switcher_inactive: s.dl(s.chrome.s400(), s.chrome.s700()),
+
+			bkg_navigation: s.dl(s.slate.s900(), s.slate.s100()),
+			bkg_content: s.dl(s.slate.s850(), s.slate.s150()),
+			bkg_surface_raised: s.dl(s.slate.s800(), s.slate.s200()),
+			bkg_surface_emphasized: s.dl(s.slate.s700(), s.slate.s300()),
+
+			txt_content: s.dl(s.slate.s200(), s.slate.s800()),
+			txt_emphasis: s.dl(s.slate.s200(), s.slate.s800()),
+			txt_secondary: s.dl(s.slate.s300(), s.slate.s700()),
+			txt_muted: s.dl(s.slate.s400(), s.slate.s700()),
+
+			bkg_input: s.dl(s.slate.s900(), s.slate.s050()),
+			bdr_input: s.dl(s.slate.s700(), s.slate.s500()),
+			txt_placeholder: s.dl(s.slate.s400(), s.slate.s700()),
+			bkg_hover: s.dl(s.slate.s800(), s.slate.s200()),
+			bkg_selected: s.dl(s.prime.s700(), s.prime.s300()),
+			bkg_selected_hover: s.dl(s.prime.s600(), s.prime.s400()),
+			txt_selected: s.dl(s.prime.s200(), s.prime.s900()),
+			bkg_accent: s.dl(s.prime.s300(), s.prime.s500()),
+
+			ico_default: s.dl(s.chrome.s050(), s.chrome.s950()),
+			ico_active: s.dl(s.prime.s200(), s.prime.s900()),
+			ico_disabled: s.chrome.s500(),
+		}
+	}
+}

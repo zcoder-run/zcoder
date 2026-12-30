@@ -1,16 +1,29 @@
-use super::ThemeMode;
-use crate::gui::support::color::oklch;
+use super::{ColorScheme, ThemeMode};
 use gpui::{App, Pixels};
 use gpui_component::{Theme, ThemeMode as ComponentThemeMode};
 
 /// Selects the component mode before applying zcoder's theme overrides.
-pub(in crate::gui) fn apply_component_theme(app: &mut App, mode: ThemeMode) {
-	let (component_mode, ring) = match mode {
-		ThemeMode::Dark => (ComponentThemeMode::Dark, oklch(0.704, 0.145, 158.)),
-		ThemeMode::Light => (ComponentThemeMode::Light, oklch(0.446, 0.090, 160.)),
+pub(super) fn apply_component_theme(app: &mut App, scheme: &ColorScheme) {
+	let component_mode = match scheme.mode {
+		ThemeMode::Dark => ComponentThemeMode::Dark,
+		ThemeMode::Light => ComponentThemeMode::Light,
 	};
 	Theme::change(component_mode, None, app);
-	Theme::global_mut(app).ring = ring;
+
+	let theme = Theme::global_mut(app);
+	let chrome = &scheme.chrome;
+	let prime = &scheme.prime;
+
+	// -- Surfaces & text
+	theme.background = scheme.dl(chrome.s850(), chrome.s050());
+	theme.foreground = scheme.dl(chrome.s100(), chrome.s900());
+	theme.muted_foreground = scheme.dl(chrome.s500(), chrome.s400());
+
+	// -- Input
+	theme.input = scheme.dl(chrome.s700(), chrome.s200());
+	theme.ring = prime.s500();
+	theme.caret = prime.s400();
+	theme.selection = prime.s500().opacity(0.35);
 }
 
 pub(in crate::gui) fn apply_component_rem_size(app: &mut App, rem_size: Pixels) {
