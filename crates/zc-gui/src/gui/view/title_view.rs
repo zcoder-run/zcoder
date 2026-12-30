@@ -1,8 +1,11 @@
 use super::super::app::TITLEBAR_H;
 use super::space_catalog_state::{SpaceCatalogState, SpaceCatalogStatus};
+use crate::gui::assets::AppIcon;
+use crate::gui::global::UiPrefsState;
+use crate::gui::theme::ThemeMode;
 use gpui::{
 	Context, Entity, EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
-	StatefulInteractiveElement, Styled, Window, div, px,
+	StatefulInteractiveElement, Styled, Transformation, Window, div, percentage, px,
 };
 use gpui_component::ActiveTheme as _;
 use zc_core::model::Id;
@@ -68,8 +71,19 @@ impl Render for TitleView {
 /// Sub Divs
 impl TitleView {
 	fn div_titlebar(&self, cx: &Context<Self>) -> impl IntoElement {
+		let chevron = AppIcon::chevron_down()
+			.size(px(12.))
+			.flex_none()
+			.text_color(cx.theme().foreground);
+		let chevron = if self.menu_open {
+			chevron.with_transformation(Transformation::rotate(percentage(0.5)))
+		} else {
+			chevron
+		};
+
 		div()
 			// -- Layout
+			.relative()
 			.h(px(TITLEBAR_H))
 			.w_full()
 			.flex_none()
@@ -101,7 +115,7 @@ impl TitleView {
 							// -- Content
 							.child(self.space_name.clone()),
 					)
-					.child(if self.menu_open { "▴" } else { "▾" })
+					.child(chevron)
 					// -- Behavior
 					.hover(|style| style.bg(cx.theme().border))
 					.on_mouse_down(MouseButton::Left, |_, _, app| app.stop_propagation())
@@ -110,8 +124,40 @@ impl TitleView {
 						cx.notify();
 					})),
 			)
+			.child(self.div_theme_toggle(cx))
 			// -- Behavior
 			.on_mouse_down(MouseButton::Left, |_event, win, _app| win.start_window_move())
+	}
+
+	fn div_theme_toggle(&self, cx: &Context<Self>) -> impl IntoElement {
+		let theme = cx.theme();
+		let icon = match UiPrefsState::color_mode(cx) {
+			ThemeMode::Dark => AppIcon::theme_dark(),
+			ThemeMode::Light => AppIcon::theme_light(),
+		};
+		let hover_background = theme.border;
+
+		div()
+			// -- Identity
+			.id("theme-toggle")
+			// -- Layout
+			.absolute()
+			.top(px((TITLEBAR_H - 22.) / 2.))
+			.right(px(8.))
+			.size(px(22.))
+			.flex()
+			.items_center()
+			.justify_center()
+			// -- Style
+			.bg(theme.background)
+			.rounded_full()
+			.cursor_pointer()
+			// -- Content
+			.child(icon.size(px(14.)).text_color(theme.foreground))
+			// -- Behavior
+			.hover(move |style| style.bg(hover_background))
+			.on_mouse_down(MouseButton::Left, |_, _, app| app.stop_propagation())
+			.on_click(|_, _, app| UiPrefsState::toggle_color_mode(app))
 	}
 
 	fn div_space_menu(&self, cx: &Context<Self>) -> impl IntoElement {

@@ -1,4 +1,7 @@
+use super::action::{bind_color_mode_shortcut, bind_zoom_shortcuts};
+use super::assets::AppAssets;
 use super::fmc::SpaceCatalogFmc;
+use super::global::UiPrefsState;
 use super::view::{RootView, SpaceCatalogState};
 use gpui::{
 	App, AppContext, Bounds, Entity, Global, TitlebarOptions, WindowBounds, WindowHandle, WindowId, WindowOptions,
@@ -33,8 +36,11 @@ pub fn run_app(
 	runtime: Handle,
 	mut events: mpsc::Receiver<ControlEvent>,
 ) {
-	gpui_platform::application().run(move |app| {
+	gpui_platform::application().with_assets(AppAssets).run(move |app| {
 		gpui_component::init(app);
+		UiPrefsState::init(app);
+		bind_zoom_shortcuts(app);
+		bind_color_mode_shortcut(app);
 		app.set_global(SpaceWindows::default());
 		setup_window_lifecycle(app);
 

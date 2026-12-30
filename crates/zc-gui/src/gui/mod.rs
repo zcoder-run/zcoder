@@ -1,7 +1,13 @@
 // region:    --- Modules
 
+mod action;
 mod app;
+mod assets;
+mod comp;
 mod fmc;
+mod global;
+mod support;
+mod theme;
 mod view;
 
 pub use app::{ControlEvent, run_app};

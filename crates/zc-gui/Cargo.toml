@@ -26,6 +26,7 @@ zc-router = { workspace = true, features = ["client"] }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "x11", "wayland"] }
 gpui-component = "=1.0.0"
+palette = "0.7.7"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_platform_apple = { version = "=0.3.0", features = ["runtime_shaders"] }
