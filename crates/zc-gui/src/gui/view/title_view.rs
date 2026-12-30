@@ -29,6 +29,10 @@ pub(super) struct SpaceSelected {
 	pub(super) dir: String,
 }
 
+pub(super) fn short_space_name(name: &str) -> &str {
+	Path::new(name).file_name().and_then(|part| part.to_str()).unwrap_or(name)
+}
+
 /// Constructor
 impl TitleView {
 	pub(super) fn new(space_name: SharedString, catalog: Entity<SpaceCatalogState>) -> Self {
@@ -213,15 +217,13 @@ impl TitleView {
 	fn div_space_row(&self, entry: &WorkspaceCatalogEntry, home: Option<&Path>, cx: &Context<Self>) -> impl IntoElement {
 		let id = entry.space.id;
 		let dir = entry.space.dir.clone();
-		let path = Path::new(&dir);
-		let label = entry
+		let name = entry
 			.space
 			.label
 			.as_deref()
 			.filter(|label| !label.trim().is_empty())
-			.or_else(|| path.file_name().and_then(|name| name.to_str()))
-			.unwrap_or(&dir)
-			.to_owned();
+			.unwrap_or(&dir);
+		let label = short_space_name(name).to_owned();
 		let display_path = format_space_path(&dir, home);
 		let colors = &cx.global::<ThemeColors>().base;
 		let hover_background = colors.bkg_hover;
@@ -322,6 +324,14 @@ mod tests {
 	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 	use super::*;
+
+	#[test]
+	fn test_gui_view_title_view_short_space_name() {
+		assert_eq!(short_space_name("zc-repos/zcoder-rust"), "zcoder-rust");
+		assert_eq!(short_space_name("/src/zcoder-rust/"), "zcoder-rust");
+		assert_eq!(short_space_name("My workspace"), "My workspace");
+		assert_eq!(short_space_name("/"), "/");
+	}
 
 	#[test]
 	fn test_gui_view_title_view_format_space_path() -> Result<()> {

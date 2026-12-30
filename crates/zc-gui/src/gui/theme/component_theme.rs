@@ -1,9 +1,10 @@
 use super::{ColorScheme, ThemeMode};
-use gpui::{App, Pixels};
+use super::font::{MONO_FONT_FAMILY, NORMAL_FONT_FAMILY};
+use gpui::{App, Hsla, Pixels};
 use gpui_component::{Theme, ThemeMode as ComponentThemeMode};
 
 /// Selects the component mode before applying zcoder's theme overrides.
-pub(super) fn apply_component_theme(app: &mut App, scheme: &ColorScheme) {
+pub(super) fn apply_component_theme(app: &mut App, scheme: &ColorScheme, window_background: Hsla) {
 	let component_mode = match scheme.mode {
 		ThemeMode::Dark => ComponentThemeMode::Dark,
 		ThemeMode::Light => ComponentThemeMode::Light,
@@ -15,9 +16,11 @@ pub(super) fn apply_component_theme(app: &mut App, scheme: &ColorScheme) {
 	let prime = &scheme.prime;
 
 	// -- Surfaces & text
-	theme.background = scheme.dl(chrome.s850(), chrome.s050());
+	theme.background = window_background;
 	theme.foreground = scheme.dl(chrome.s100(), chrome.s900());
 	theme.muted_foreground = scheme.dl(chrome.s500(), chrome.s400());
+	theme.font_family = NORMAL_FONT_FAMILY.into();
+	theme.mono_font_family = MONO_FONT_FAMILY.into();
 
 	// -- Input
 	theme.input = scheme.dl(chrome.s700(), chrome.s200());

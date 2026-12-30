@@ -1,4 +1,4 @@
-use super::action::{bind_color_mode_shortcut, bind_zoom_shortcuts};
+use super::actions::{bind_color_mode_shortcut, bind_keys, bind_zoom_shortcuts};
 use super::assets::AppAssets;
 use super::fmc::SpaceCatalogFmc;
 use super::global::UiPrefsState;
@@ -13,7 +13,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use zc_router::{AppActivateReq, ClientInfo, ClientKind, RouterClient};
 
-const INITIAL_WINDOW: (f32, f32) = (640., 380.); // (width, height)
+const INITIAL_WINDOW: (f32, f32) = (760., 380.); // (width, height)
 pub(super) const TITLEBAR_H: f32 = 36.;
 
 pub enum ControlEvent {
@@ -37,18 +37,24 @@ pub fn run_app(
 	mut events: mpsc::Receiver<ControlEvent>,
 ) {
 	gpui_platform::application().with_assets(AppAssets).run(move |app| {
+		// -- App-wide setup
 		gpui_component::init(app);
 		UiPrefsState::init(app);
 		bind_zoom_shortcuts(app);
 		bind_color_mode_shortcut(app);
+		bind_keys(app);
 		app.set_global(SpaceWindows::default());
 		setup_window_lifecycle(app);
 
+		// -- Shared catalog and initial window
 		let io = SpaceIo { runtime, socket_path };
 		let catalog_fmc = app.new(|_| SpaceCatalogFmc::default());
 		let catalog = app.new(|cx| SpaceCatalogState::new(&catalog_fmc, cx));
 		catalog_fmc.update(app, |fmc, cx| fmc.connect(control, &io.runtime, cx));
 		let initial = open_root_window(app, io.clone(), catalog.clone(), space_dir, client);
+
+		// region:    --- Router Control
+
 		app.spawn(async move |cx| {
 			if !matches!(initial.await, Ok(true)) {
 				cx.update(|app| app.quit());
@@ -109,12 +115,16 @@ pub fn run_app(
 					}
 				}
 			}
+
+			// -- Cleanup when the control channel closes
 			cx.update(|app| {
 				catalog_fmc.update(app, SpaceCatalogFmc::disconnect);
 				for_each_space_view(app, RootView::disconnect);
 			});
 		})
 		.detach();
+
+		// endregion: --- Router Control
 	});
 }
 
@@ -160,11 +170,12 @@ fn open_root_window(
 
 	let (view_tx, view_rx) = oneshot::channel();
 	let open_task = app.open_window(options, move |win, app| {
-		let view = app.new(|cx| RootView::new(io, catalog, space_dir, client, cx));
+		let view = app.new(|cx| RootView::new(io, catalog, space_dir, client, win, cx));
 		let _ = view_tx.send((win.window_handle().window_id(), view.clone()));
 		app.new(|cx| gpui_component::Root::new(view, win, cx))
 	});
 
+	// -- Register the view only if its window is still open
 	let (opened_tx, opened_rx) = oneshot::channel();
 	app.spawn(async move |cx| match open_task.await {
 		Ok(handle) => {

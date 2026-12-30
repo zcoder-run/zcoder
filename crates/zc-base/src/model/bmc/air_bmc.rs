@@ -1,4 +1,6 @@
 use super::UcontentBmc;
+use super::bench_bmc::touch_bench;
+use super::run_bmc::RunScope;
 use crate::model::db::DbTx;
 use crate::model::support::prep_fields::prep_fields_for_create;
 use crate::model::support::{DEFAULT_LIST_LIMIT, DbBmc};
@@ -35,20 +37,18 @@ impl AirBmc {
 		}
 
 		let db = mm.db();
-		let rel_ids = RelIds {
-			run_id: Some(run_id),
-			space_id: air_c.space_id,
-		};
-
-		let (id, created_payloads) = db
+		let (id, scope) = db
 			.exec_in_tx(|tx_db| {
+				let scope = RunScope::find(tx_db, run_id)?.ok_or("AIXC parent run does not exist")?;
+				validate_space(air_c.space_id, scope.space_id)?;
+				air_c.space_id = Some(scope.space_id);
+
 				// Atomically increment air_idx_seq on the Run record
 				let sql =
 					"UPDATE run SET aixc_idx_seq = aixc_idx_seq + 1, mtime = ?2 WHERE id = ?1 RETURNING aixc_idx_seq";
 				let now = zc_common::time::now_micro();
 				let new_idx: i64 = tx_db.exec_returning_as(sql, (run_id, now))?;
 
-				let mut created_payloads = Vec::new();
 				let payload_fields = resolve_payload_fields(
 					tx_db,
 					[
@@ -57,7 +57,6 @@ impl AirBmc {
 						("usage_uc_id", air_c.usage_json.take(), true),
 						("error_uc_id", air_c.error.take(), false),
 					],
-					&mut created_payloads,
 				)?;
 
 				// Build fields for the Aixc record (includes run_id from air_c)
@@ -76,14 +75,14 @@ impl AirBmc {
 				);
 
 				let values = fields.values_as_dyn_to_sql_vec();
-				let id: Id = tx_db.exec_returning_as(&sql, &*values)?;
-
-				Ok((id, created_payloads))
+				let id = tx_db.exec_returning_as(&sql, &*values)?;
+				touch_bench(tx_db, scope.space_id, scope.bench_id, now)?;
+				Ok((id, scope))
 			})
 			.await?;
 
 		// Publish Model Event
-		publish_air_write(created_payloads, EntityAction::Created, id, rel_ids);
+		publish_air_write(EntityAction::Created, id, run_id, scope);
 
 		Ok(id)
 	}
@@ -99,6 +98,7 @@ impl AirBmc {
 					("usage_uc_id", air_u.usage_json.take(), true),
 					("error_uc_id", air_u.error.take(), false),
 				];
+				let space_id = air_u.space_id;
 				let mut fields = air_u.sqlite_not_none_fields();
 				if fields.values_as_dyn_to_sql_vec().is_empty() && payloads.iter().all(|(_, text, _)| text.is_none()) {
 					return Ok(None);
@@ -107,30 +107,34 @@ impl AirBmc {
 				let Some(run_id) = tx.exec_returning_as_optional("SELECT run_id FROM aixc WHERE id = ?1", [id])? else {
 					return Ok(None);
 				};
+				let scope = RunScope::find(tx, run_id)?.ok_or("AIXC parent run does not exist")?;
+				validate_space(space_id, scope.space_id)?;
 
-				let mut created_payloads = Vec::new();
-				for field in resolve_payload_fields(tx, payloads, &mut created_payloads)? {
+				for field in resolve_payload_fields(tx, payloads)? {
 					fields.push(field);
 				}
-				fields.push(SqliteField::new("mtime", now_micro()));
+				let now = now_micro();
+				fields.push(SqliteField::new("mtime", now));
 
 				let sql = format!(
-					"UPDATE {} SET ({}) = ({}) WHERE id = ? RETURNING space_id",
+					"UPDATE {} SET ({}) = ({}) WHERE id = ?",
 					Self::TABLE,
 					fields.sql_columns(),
 					fields.sql_placeholders()
 				);
 				let values = fields.values_as_dyn_to_sql_vec().into_iter().chain([&id as &dyn ToSql]);
-				let space_id = tx.exec_returning_as(&sql, params_from_iter(values))?;
-				let rel_ids = RelIds { run_id: Some(run_id), space_id };
-				Ok(Some((created_payloads, rel_ids)))
+				if tx.exec(&sql, params_from_iter(values))? == 0 {
+					return Ok(None);
+				}
+				touch_bench(tx, scope.space_id, scope.bench_id, now)?;
+				Ok(Some((run_id, scope)))
 			})
 			.await?;
 
-		let Some((created_payloads, rel_ids)) = change else {
+		let Some((run_id, scope)) = change else {
 			return Ok(0);
 		};
-		publish_air_write(created_payloads, EntityAction::Updated, id, rel_ids);
+		publish_air_write(EntityAction::Updated, id, run_id, scope);
 		Ok(1)
 	}
 
@@ -182,32 +186,32 @@ const AIR_PROJECTION: &str = "
 fn resolve_payload_fields(
 	tx: &DbTx<'_>,
 	payloads: [(&'static str, Option<String>, bool); 4],
-	created_payloads: &mut Vec<Id>,
 ) -> Result<Vec<SqliteField>> {
 	let mut fields = Vec::new();
 	for (column, text, is_json) in payloads {
 		if let Some(text) = text {
-			let (id, inserted) = UcontentBmc::get_or_create_for_text_in_tx(tx, &text, is_json)?;
-			if inserted {
-				created_payloads.push(id);
-			}
+			let (id, _) = UcontentBmc::get_or_create_for_text_in_tx(tx, &text, is_json)?;
 			fields.push(SqliteField::new(column, id));
 		}
 	}
 	Ok(fields)
 }
 
-fn publish_air_write(created_payloads: Vec<Id>, action: EntityAction, id: Id, rel_ids: RelIds) {
-	let bus = get_model_bus();
-	for payload_id in created_payloads {
-		bus.publish(ModelChangeEvent::new(
-			EntityType::Ucontent,
-			EntityAction::Created,
-			Some(payload_id),
-			RelIds::default(),
-		));
+fn validate_space(input: Option<Id>, space_id: Id) -> Result<()> {
+	if input.is_some_and(|input| input != space_id) {
+		return Err("AIXC workspace does not match its parent run".into());
 	}
-	bus.publish(ModelChangeEvent::new(AirBmc::ENTITY_TYPE, action, Some(id), rel_ids));
+	Ok(())
+}
+
+fn publish_air_write(action: EntityAction, id: Id, run_id: Id, scope: RunScope) {
+	get_model_bus().publish(ModelChangeEvent::new_with_bench(
+		AirBmc::ENTITY_TYPE,
+		action,
+		Some(id),
+		RelIds { run_id: Some(run_id), space_id: Some(scope.space_id) },
+		Some(scope.bench_id),
+	));
 }
 
 // endregion: --- Support
@@ -219,7 +223,7 @@ mod tests {
 	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>; // For tests.
 
 	use super::*;
-	use crate::model::{RunBmc, get_model_manager};
+	use crate::model::{RunBmc, get_model_manager, run_create_fixture};
 	use zc_core::model::{AirEndState, RunForCreate};
 
 	// region:    --- Support
@@ -256,9 +260,9 @@ mod tests {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
 		let run_c = RunForCreate {
-			space_id: None,
 			prompt: Some("test prompt".to_string()),
 			answer: Some("test answer".to_string()),
+			..run_create_fixture(mm).await?
 		};
 		let run_id = RunBmc::create(mm, run_c).await?;
 
@@ -287,9 +291,9 @@ mod tests {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
 		let run_c = RunForCreate {
-			space_id: None,
 			prompt: Some("multi".to_string()),
 			answer: None,
+			..run_create_fixture(mm).await?
 		};
 		let run_id = RunBmc::create(mm, run_c).await?;
 
@@ -332,9 +336,9 @@ mod tests {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
 		let run_c = RunForCreate {
-			space_id: None,
 			prompt: Some("update test".to_string()),
 			answer: None,
+			..run_create_fixture(mm).await?
 		};
 		let run_id = RunBmc::create(mm, run_c).await?;
 
@@ -363,9 +367,9 @@ mod tests {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
 		let run_c = RunForCreate {
-			space_id: None,
 			prompt: Some("list test".to_string()),
 			answer: None,
+			..run_create_fixture(mm).await?
 		};
 		let run_id = RunBmc::create(mm, run_c).await?;
 		AirBmc::create_next(mm, run_id, air_for_create(run_id)).await?;
@@ -387,18 +391,18 @@ mod tests {
 		let run1_id = RunBmc::create(
 			mm,
 			RunForCreate {
-				space_id: None,
 				prompt: Some("run 1".to_string()),
 				answer: None,
+				..run_create_fixture(mm).await?
 			},
 		)
 		.await?;
 		let run2_id = RunBmc::create(
 			mm,
 			RunForCreate {
-				space_id: None,
 				prompt: Some("run 2".to_string()),
 				answer: None,
+				..run_create_fixture(mm).await?
 			},
 		)
 		.await?;
@@ -426,16 +430,18 @@ mod tests {
 		let mm = get_model_manager()?;
 		let mut bus_rx = get_model_bus().subscribe();
 
+		let fixture = run_create_fixture(mm).await?;
+		let test_space_id = fixture.space_id;
+		let bench_id = fixture.bench_id;
 		let run_c = RunForCreate {
-			space_id: None,
 			prompt: Some("event test prompt".to_string()),
 			answer: None,
+			..fixture
 		};
 		let run_id = RunBmc::create(mm, run_c).await?;
 
 		// -- Exec: Create Air
 		let mut air_c = air_for_create(run_id);
-		let test_space_id = Id::default();
 		air_c.space_id = Some(test_space_id);
 		let air_id = AirBmc::create_next(mm, run_id, air_c).await?;
 
@@ -451,6 +457,8 @@ mod tests {
 		assert_eq!(event.id, Some(air_id));
 		assert_eq!(event.rel_ids.run_id, Some(run_id));
 		assert_eq!(event.rel_ids.space_id, Some(test_space_id));
+		assert_eq!(event.bench_id, Some(bench_id));
+		assert_eq!(event.bench_id, Some(bench_id));
 
 		// -- Exec: Update Air
 		let update = AirForUpdate {

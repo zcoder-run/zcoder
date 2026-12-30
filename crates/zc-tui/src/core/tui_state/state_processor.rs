@@ -1,7 +1,9 @@
 #![allow(unused)]
 use super::TuiState;
 use super::tui_state_base::format_duration_us;
+use crate::core::types::ScrollIden;
 use crate::view::tblock::AiWorkInfo;
+use zc_core::model::{Id, Run};
 use zc_router::{RouterClient, db_size};
 
 const SYS_REFRESH_INTERVAL_US: i64 = 1_000_000;
@@ -18,7 +20,47 @@ pub enum PromptSubmit {
 
 pub struct StateProcessor;
 
+/// Prompt, run, and system state transitions.
 impl StateProcessor {
+	pub fn select_default_bench(state: &mut TuiState, bench_id: Id) {
+		if state.default_bench_id() == Some(bench_id) {
+			return;
+		}
+
+		state.set_default_bench_id(bench_id);
+		if state.submitted_run_id().is_some() {
+			state.set_submitted_run_id(None);
+			Self::apply_run_end(state);
+		}
+		Self::apply_latest_run(state, None);
+	}
+
+	pub fn apply_latest_run(state: &mut TuiState, run: Option<Run>) {
+		let run_id = run.as_ref().map(|run| run.id);
+		let ended = run.as_ref().is_some_and(|run| run.end.is_some() || run.end_state.is_some());
+		if state.latest_run_id() != run_id {
+			state.set_ai_work_info(None);
+			state.set_work_start_us(None);
+			state.set_scroll(ScrollIden::AnswerContent, 0);
+		} else if ended && let Some(info) = state.ai_work_info_mut() {
+			info.is_running = false;
+		}
+
+		state.set_latest_run(run_id, ended);
+		match run {
+			Some(run) => {
+				state.set_last_prompt(run.prompt);
+				state.set_last_answer(run.answer);
+				state.set_last_error(run.error);
+			}
+			None => {
+				state.set_last_prompt(None);
+				state.set_last_answer(None);
+				state.set_last_error(None);
+			}
+		}
+	}
+
 	pub fn submit_prompt(state: &mut TuiState) -> PromptSubmit {
 		if state.prompter_mut().continue_line() {
 			return PromptSubmit::Newline;

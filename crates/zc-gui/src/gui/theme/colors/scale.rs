@@ -1,3 +1,5 @@
+#![allow(unused)]
+
 use crate::gui::support::color::oklch;
 use gpui::Hsla;
 

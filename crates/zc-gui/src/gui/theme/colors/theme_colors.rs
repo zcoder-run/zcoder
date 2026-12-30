@@ -13,8 +13,10 @@ pub(in crate::gui) struct ThemeColors {
 /// Lifecycle
 impl ThemeColors {
 	pub(in crate::gui) fn set_scheme(app: &mut App, scheme: &ColorScheme) {
-		app.set_global(Self::from_scheme(scheme));
-		apply_component_theme(app, scheme);
+		let colors = Self::from_scheme(scheme);
+		let window_background = colors.base.win_background;
+		app.set_global(colors);
+		apply_component_theme(app, scheme, window_background);
 	}
 }
 
@@ -41,6 +43,7 @@ impl ThemeColors {
 #[cfg(test)]
 mod tests {
 	use super::ThemeColors;
+	use crate::gui::support::color::oklch;
 	use crate::gui::theme::{ColorScheme, ThemeMode};
 
 	#[test]
@@ -51,22 +54,37 @@ mod tests {
 		let dark_colors = ThemeColors::from_scheme(&dark);
 		let light_colors = ThemeColors::from_scheme(&light);
 
-		assert_eq!(dark_colors.base.win_background, dark.chrome.s900());
-		assert_eq!(dark_colors.chat.bkg, dark.slate.s850());
+		assert_eq!(dark_colors.base.win_background, oklch(0., 0., 0.));
+		assert_eq!(dark_colors.base.bkg_content, dark_colors.base.win_background);
+		assert_eq!(dark_colors.chat.bkg, oklch(0.15, 0.012, 255.));
 		assert_eq!(dark_colors.chat.bkg_send, dark.prime.s300());
+		assert_eq!(dark_colors.chat.bar_prompt, dark.prime.s400());
 		assert_eq!(light_colors.base.win_background, light.chrome.s050());
 		assert_eq!(light_colors.chat.bkg, light.slate.s100());
 		assert_eq!(light_colors.chat.bkg_send, light.prime.s500());
+		assert_eq!(light_colors.chat.bar_prompt, light.prime.s600());
 	}
 
 	#[test]
-	fn test_sidebar_selection_matches_shared_colors_in_both_modes() {
-		for mode in [ThemeMode::Dark, ThemeMode::Light] {
-			let colors = ThemeColors::from_scheme(&ColorScheme::for_mode(mode));
+	fn test_dark_sidebar_uses_a_darker_ramp_for_surface_and_row_states() {
+		let scheme = ColorScheme::for_mode(ThemeMode::Dark);
+		let sidebar = ThemeColors::from_scheme(&scheme).side_bar;
 
-			assert_eq!(colors.side_bar.bkg_selected_row, colors.base.bkg_selected);
-			assert_eq!(colors.side_bar.txt_selected_row, colors.base.txt_selected);
-		}
+		assert_eq!(sidebar.bkg, oklch(0.17, 0.014, 255.));
+		assert_eq!(sidebar.bkg_hover, oklch(0.21, 0.016, 255.));
+		assert_eq!(sidebar.bkg_selected_row, oklch(0.25, 0.018, 255.));
+		assert_eq!(sidebar.bkg_selected_hover, oklch(0.29, 0.020, 255.));
+		assert_eq!(sidebar.txt_selected_row, scheme.chrome.s100());
+	}
+
+	#[test]
+	fn test_light_sidebar_keeps_shared_interaction_colors() {
+		let colors = ThemeColors::from_scheme(&ColorScheme::for_mode(ThemeMode::Light));
+
+		assert_eq!(colors.side_bar.bkg_hover, colors.base.bkg_hover);
+		assert_eq!(colors.side_bar.bkg_selected_hover, colors.base.bkg_hover);
+		assert_eq!(colors.side_bar.bkg_selected_row, colors.base.bkg_selected);
+		assert_eq!(colors.side_bar.txt_selected_row, colors.base.txt_selected);
 	}
 }
 

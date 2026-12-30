@@ -28,6 +28,9 @@ fn main() -> Result<()> {
 	match cli_cmd.command {
 		Some(SubCmd::App { run: Some(run), .. }) => app_launch::run_internal_app(run, &runtime),
 		Some(SubCmd::App { new_window, .. }) => runtime.block_on(app_launch::request_app_open(new_window)),
+		None if !cli_cmd.base && cli_cmd.prompt.is_none() && cli_cmd.dir.is_none() => {
+			runtime.block_on(app_launch::request_app_open(false))
+		}
 		_ => runtime.block_on(run_cli(cli_cmd)),
 	}
 }

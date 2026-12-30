@@ -1,6 +1,8 @@
 use crate::config::ConfigManager;
 use crate::exec::{Error, Result, exec_air_chat};
-use crate::model::{EpochUs, ModelManager, RunBmc, RunEndState, RunForCreate, RunForUpdate, get_model_manager};
+use crate::model::{
+	BenchBmc, EpochUs, ModelManager, RunBmc, RunEndState, RunForCreate, RunForUpdate, SpaceBmc, get_model_manager,
+};
 use crate::prompts;
 use genai::chat::{ChatMessage, ChatRequest};
 use simple_fs::SPath;
@@ -115,11 +117,18 @@ impl Executor {
 		let mm = get_model_manager()?;
 
 		while let Ok(action) = action_rx.recv().await {
-			let ExecReq { space_id, cmd } = action;
-			match cmd {
-				ExecCmd::RunPrompt(prompt) => {
-					let _ = inner.handle_run_prompt(mm, space_id, prompt).await;
+			let ExecReq {
+				space_id,
+				cmd,
+				accepted,
+			} = action;
+			let run = inner.create_prompt_run(mm, space_id, cmd).await;
+			match run {
+				Ok((space_id, run_id, prompt)) => {
+					accepted.send(Ok(run_id));
+					let _ = inner.handle_run_prompt(mm, space_id, run_id, prompt).await;
 				}
+				Err(err) => accepted.send(Err(err.to_string())),
 			}
 		}
 
@@ -128,15 +137,51 @@ impl Executor {
 }
 
 impl ExecutorInner {
-	async fn handle_run_prompt(&self, mm: &'static ModelManager, space_id: Id, prompt: String) -> Result<()> {
+	async fn create_prompt_run(
+		&self,
+		mm: &ModelManager,
+		assigned_space_id: Id,
+		cmd: ExecCmd,
+	) -> Result<(Id, Id, String)> {
 		// -- Create in the DB
+		let (space_id, bench_id, prompt) = match cmd {
+			ExecCmd::RunPrompt(prompt) => {
+				let space_id = if assigned_space_id == Id::default() {
+					SpaceBmc::get_or_create_by_dir(mm, self.space_dir.as_str(), None).await?
+				} else {
+					assigned_space_id
+				};
+				let bench_id = BenchBmc::get_default(mm, space_id).await?.id;
+				(space_id, bench_id, prompt)
+			}
+			ExecCmd::RunPromptForBench {
+				space_id,
+				bench_id,
+				prompt,
+			} => {
+				if space_id != assigned_space_id || assigned_space_id == Id::default() {
+					return Err(Error::custom("Prompt target does not match the attached workspace"));
+				}
+				(space_id, bench_id, prompt)
+			}
+		};
 		let run_c = RunForCreate {
-			space_id: Some(space_id),
+			space_id,
+			bench_id,
 			prompt: Some(prompt.clone()),
 			answer: None,
 		};
 		let run_id = RunBmc::create(mm, run_c).await?;
+		Ok((space_id, run_id, prompt))
+	}
 
+	async fn handle_run_prompt(
+		&self,
+		mm: &'static ModelManager,
+		space_id: Id,
+		run_id: Id,
+		prompt: String,
+	) -> Result<()> {
 		// -- Prep clones for the async block to avoid moving `self`
 		let status_tx = self.status_tx.clone();
 		let mut chat_req = self.base_chat_req.clone();
@@ -151,7 +196,7 @@ impl ExecutorInner {
 				space_dir
 			}
 			Err(_) => {
-				tracing::warn!("->> unknown space_id '{space_id}', falling back to default space_dir");
+				tracing::warn!("unknown space_id '{space_id}', falling back to default space_dir");
 				self.space_dir.clone()
 			}
 		};
@@ -161,12 +206,12 @@ impl ExecutorInner {
 			.resolve_for_space(mm, Some(space_id))
 			.await
 			.unwrap_or_else(|e| {
-				tracing::warn!("->> failed to resolve space config for space_id {space_id}: {e}");
+				tracing::warn!("failed to resolve space config for space_id {space_id}: {e}");
 				self.config_manager.get_config()
 			});
 
 		let model_ref = self.model.as_deref().unwrap_or(active_config.maestro_model());
-		let resolved_model = active_config.get_model(model_ref)?;
+		let resolved_model = active_config.get_model(model_ref);
 
 		let base_dir = if let Some(base_dir) = &self.base_dir {
 			if base_dir.is_absolute() {
@@ -188,6 +233,7 @@ impl ExecutorInner {
 		let block_result: Result<()> = async move {
 			// -- Send RunStart
 			let _ = status_tx.send(ExecEvent::RunStart(run_id)).await;
+			let resolved_model = resolved_model?;
 
 			// -- TODO: Load previous context from prog
 

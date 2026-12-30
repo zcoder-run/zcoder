@@ -11,11 +11,22 @@ pub struct ModelChangeEvent(Arc<ModelEventData>);
 
 impl ModelChangeEvent {
 	pub fn new(entity: EntityType, action: EntityAction, id: Option<Id>, rel_ids: RelIds) -> Self {
+		Self::new_with_bench(entity, action, id, rel_ids, None)
+	}
+
+	pub fn new_with_bench(
+		entity: EntityType,
+		action: EntityAction,
+		id: Option<Id>,
+		rel_ids: RelIds,
+		bench_id: Option<Id>,
+	) -> Self {
 		Self(Arc::new(ModelEventData {
 			entity,
 			action,
 			id,
 			rel_ids,
+			bench_id,
 		}))
 	}
 }
@@ -26,6 +37,7 @@ pub struct ModelEventData {
 	pub action: EntityAction,
 	pub id: Option<Id>,
 	pub rel_ids: RelIds,
+	pub bench_id: Option<Id>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

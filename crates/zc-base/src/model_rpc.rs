@@ -1,4 +1,4 @@
-use crate::model::{AirBmc, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager};
+use crate::model::{AirBmc, BenchBmc, Id, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager};
 use zc_router::{ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, ModelRpcResult, WorkspaceCatalogEntry};
 
 // region:    --- Model RPC Handler
@@ -16,8 +16,6 @@ pub async fn run_model_rpc_handler(mut model_rpc_cmd_rx: ModelRpcCmdRx) {
 // region:    --- Support
 
 async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
-	tracing::debug!("->> handling model rpc cmd {cmd:?}");
-
 	match cmd {
 		ModelRpcCmd::RunGet { id, res_tx } => {
 			let reply = match model_manager() {
@@ -61,6 +59,31 @@ async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
 			};
 			res_tx.send(ModelRpcReply::WorkspaceCatalog(reply));
 		}
+		ModelRpcCmd::BenchGetDefault { space_id, res_tx } => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => BenchBmc::get_default(mm, space_id).await.map_err(map_model_err),
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::BenchGetDefault(reply));
+		}
+		ModelRpcCmd::BenchListActive { space_id, res_tx } => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => BenchBmc::list_active(mm, space_id).await.map_err(map_model_err),
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::BenchListActive(reply));
+		}
+		ModelRpcCmd::RunLatestForBench {
+			space_id,
+			bench_id,
+			res_tx,
+		} => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => RunBmc::latest_for_bench(mm, space_id, bench_id).await.map_err(map_model_err),
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::RunLatestForBench(reply));
+		}
 	}
 }
 
@@ -84,6 +107,11 @@ async fn load_workspace_catalog(mm: &ModelManager) -> ModelRpcResult<Vec<Workspa
 
 fn model_manager() -> ModelRpcResult<&'static ModelManager> {
 	get_model_manager().map_err(ModelRpcError::custom)
+}
+
+fn workspace_model(space_id: Option<Id>) -> ModelRpcResult<(&'static ModelManager, Id)> {
+	let space_id = space_id.ok_or_else(|| ModelRpcError::custom("scoped reads require an attached workspace"))?;
+	Ok((model_manager()?, space_id))
 }
 
 fn map_model_err(err: crate::model::Error) -> ModelRpcError {

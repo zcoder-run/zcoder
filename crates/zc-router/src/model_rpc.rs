@@ -4,7 +4,7 @@ use derive_more::Display;
 use serde::{Deserialize, Serialize};
 use zc_common::MsgId;
 use zc_common::event_base::{OnceRx, OnceTx, new_once};
-use zc_core::model::{Air, Id, ListAirOptions, ListRunOptions, Run, Space};
+use zc_core::model::{Air, Bench, Id, ListAirOptions, ListRunOptions, Run, Space};
 
 // region:    --- Types
 
@@ -27,11 +27,18 @@ pub enum ModelRpcReq {
 	},
 	DbSize,
 	WorkspaceCatalog,
+	BenchGetDefault,
+	BenchListActive,
+	RunLatestForBench { bench_id: Id },
 }
 
 impl ModelRpcReq {
 	/// Couples this request with a local single-use reply handle for Core processing.
 	pub fn into_cmd(self, res_tx: OnceTx<ModelRpcReply>) -> ModelRpcCmd {
+		self.into_cmd_for_space(res_tx, None)
+	}
+
+	pub(crate) fn into_cmd_for_space(self, res_tx: OnceTx<ModelRpcReply>, space_id: Option<Id>) -> ModelRpcCmd {
 		match self {
 			ModelRpcReq::RunGet { id } => ModelRpcCmd::RunGet { id, res_tx },
 			ModelRpcReq::RunList { options } => ModelRpcCmd::RunList { options, res_tx },
@@ -39,6 +46,9 @@ impl ModelRpcReq {
 			ModelRpcReq::AirList { options } => ModelRpcCmd::AirList { options, res_tx },
 			ModelRpcReq::DbSize => ModelRpcCmd::DbSize { res_tx },
 			ModelRpcReq::WorkspaceCatalog => ModelRpcCmd::WorkspaceCatalog { res_tx },
+			ModelRpcReq::BenchGetDefault => ModelRpcCmd::BenchGetDefault { space_id, res_tx },
+			ModelRpcReq::BenchListActive => ModelRpcCmd::BenchListActive { space_id, res_tx },
+			ModelRpcReq::RunLatestForBench { bench_id } => ModelRpcCmd::RunLatestForBench { space_id, bench_id, res_tx },
 		}
 	}
 }
@@ -82,6 +92,22 @@ pub enum ModelRpcCmd {
 	WorkspaceCatalog {
 		res_tx: OnceTx<ModelRpcReply>,
 	},
+
+	BenchGetDefault {
+		space_id: Option<Id>,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
+
+	BenchListActive {
+		space_id: Option<Id>,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
+
+	RunLatestForBench {
+		space_id: Option<Id>,
+		bench_id: Id,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
 }
 
 /// Reply payload returned for a [`ModelRpcCmd`].
@@ -97,6 +123,10 @@ pub enum ModelRpcReply {
 	AirList(ModelRpcResult<Vec<Air>>),
 	DbSize(ModelRpcResult<i64>),
 	WorkspaceCatalog(ModelRpcResult<Vec<WorkspaceCatalogEntry>>),
+	BenchGetDefault(ModelRpcResult<Bench>),
+	BenchListActive(ModelRpcResult<Vec<Bench>>),
+	RunLatestForBench(ModelRpcResult<Option<Run>>),
+	PromptAccepted(ModelRpcResult<Id>),
 }
 
 /// A persisted workspace and its attachment status at the time of the reply.
@@ -191,6 +221,42 @@ pub async fn workspace_catalog(client: &RouterClient) -> ModelRpcResult<Vec<Work
 	match request(client, ModelRpcReq::WorkspaceCatalog, res_tx, res_rx).await? {
 		ModelRpcReply::WorkspaceCatalog(reply) => reply,
 		_ => Err(ModelRpcError::custom("unexpected reply for workspace_catalog")),
+	}
+}
+
+/// Gets the active default for the workspace assigned to this connection.
+pub async fn bench_get_default(client: &RouterClient) -> ModelRpcResult<Bench> {
+	let (res_tx, res_rx) = new_once("model_rpc_bench_get_default");
+	match request(client, ModelRpcReq::BenchGetDefault, res_tx, res_rx).await? {
+		ModelRpcReply::BenchGetDefault(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for bench_get_default")),
+	}
+}
+
+/// Lists active benches for the workspace assigned to this connection.
+pub async fn bench_list_active(client: &RouterClient) -> ModelRpcResult<Vec<Bench>> {
+	let (res_tx, res_rx) = new_once("model_rpc_bench_list_active");
+	match request(client, ModelRpcReq::BenchListActive, res_tx, res_rx).await? {
+		ModelRpcReply::BenchListActive(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for bench_list_active")),
+	}
+}
+
+/// Reads the newest run in a bench within the workspace assigned to this connection.
+pub async fn run_latest_for_bench(client: &RouterClient, bench_id: Id) -> ModelRpcResult<Option<Run>> {
+	let (res_tx, res_rx) = new_once("model_rpc_run_latest_for_bench");
+	match request(client, ModelRpcReq::RunLatestForBench { bench_id }, res_tx, res_rx).await? {
+		ModelRpcReply::RunLatestForBench(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for run_latest_for_bench")),
+	}
+}
+
+/// Submits a prompt and returns its ID after the executor creates the run.
+pub async fn submit_prompt(client: &RouterClient, cmd: crate::ExecCmd) -> ModelRpcResult<Id> {
+	let (res_tx, res_rx) = new_once("exec_submit_prompt");
+	match request_data(client, RouterMsgData::Exec(cmd), res_tx, res_rx).await? {
+		ModelRpcReply::PromptAccepted(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for submit_prompt")),
 	}
 }
 
@@ -294,7 +360,16 @@ async fn request(
 	res_tx: OnceTx<ModelRpcReply>,
 	res_rx: OnceRx<ModelRpcReply>,
 ) -> ModelRpcResult<ModelRpcReply> {
-	let msg = RouterMsg::new(RouterMsgData::ModelRpcReq(req));
+	request_data(client, RouterMsgData::ModelRpcReq(req), res_tx, res_rx).await
+}
+
+async fn request_data(
+	client: &RouterClient,
+	data: RouterMsgData,
+	res_tx: OnceTx<ModelRpcReply>,
+	res_rx: OnceRx<ModelRpcReply>,
+) -> ModelRpcResult<ModelRpcReply> {
+	let msg = RouterMsg::new(data);
 	let msg_id = msg.msg_id;
 	client.register_pending(msg_id, res_tx)?;
 	let _pending = PendingRequest { client, msg_id };

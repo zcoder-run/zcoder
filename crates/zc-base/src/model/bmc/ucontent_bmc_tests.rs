@@ -2,7 +2,7 @@ type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 use super::*;
 use crate::model::support;
-use crate::model::{EntityAction, RelIds, Ucontent, get_model_bus, get_model_manager};
+use crate::model::{Ucontent, get_model_bus, get_model_manager};
 use tokio::sync::broadcast::error::TryRecvError;
 use zc_common::hash::b3_hash_string;
 
@@ -85,9 +85,9 @@ async fn test_model_ucontent_bmc_get_or_create_for_text_preserves_empty_text() -
 }
 
 #[tokio::test]
-async fn test_model_ucontent_bmc_get_or_create_for_text_hit_does_not_write_or_publish() -> Result<()> {
+async fn test_model_ucontent_bmc_get_or_create_for_text_is_silent_and_hit_does_not_write() -> Result<()> {
 	// -- Setup & Fixtures
-	let mm = get_model_manager()?;
+	let mm = &ModelManager::new()?;
 	let content = "ucontent event fixture";
 	let mut events = get_model_bus().subscribe();
 	let id = UcontentBmc::get_or_create_for_text(mm, content, false).await?;
@@ -102,21 +102,13 @@ async fn test_model_ucontent_bmc_get_or_create_for_text_hit_does_not_write_or_pu
 	let after: Ucontent = support::get::<UcontentBmc, _>(mm, id).await?;
 	assert_eq!(after.mtime, before.mtime);
 
-	let mut matching_events = Vec::new();
 	loop {
 		match events.try_recv() {
-			Ok(event) if event.entity == EntityType::Ucontent && event.id == Some(id) => {
-				matching_events.push(event);
-			}
-			Ok(_) => {}
+			Ok(event) => assert!(!(event.entity == EntityType::Ucontent && event.id == Some(id))),
 			Err(TryRecvError::Empty) => break,
 			Err(err) => return Err(err.into()),
 		}
 	}
-	assert_eq!(matching_events.len(), 1);
-	let event = matching_events.first().ok_or("Should have a creation event")?;
-	assert_eq!(event.action, EntityAction::Created);
-	assert_eq!(event.rel_ids, RelIds::default());
 
 	Ok(())
 }

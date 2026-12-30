@@ -3,15 +3,17 @@
 use crate::model::Id;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug)]
 pub struct ExecReq {
 	pub space_id: Id,
 	pub cmd: ExecCmd,
+	pub accepted: zc_common::event_base::OnceTx<core::result::Result<Id, String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExecCmd {
 	RunPrompt(String),
+	RunPromptForBench { space_id: Id, bench_id: Id, prompt: String },
 }
 
 pub type ExecReqRx = zc_common::event_base::MpscRx<ExecReq>;

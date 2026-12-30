@@ -10,6 +10,7 @@ use rusqlite::types::{ToSql, ToSqlOutput, Value, ValueRef};
 
 pub const DEFAULT_LIST_LIMIT: i64 = 12000;
 
+#[allow(unused)]
 pub async fn create<MC>(mm: &ModelManager, fields: SqliteFields) -> Result<Id>
 where
 	MC: DbBmc,
@@ -276,7 +277,10 @@ where
 		.order_bys
 		.map(|ob| ob.join_for_sql())
 		.unwrap_or_else(|| "id".to_string());
-	let offset = list_options.offset.map(|offset| format!(" OFFSET {offset}")).unwrap_or_default();
+	let offset = list_options
+		.offset
+		.map(|offset| format!(" OFFSET {offset}"))
+		.unwrap_or_default();
 
 	// -- Select
 	let (sql, values) = if let Some(filter_fields) = filter_fields.as_ref() {

@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS run (
 		mtime       INTEGER NOT NULL,
 
 		-- FKs
-		space_id    BLOB, -- can be null
+		space_id    BLOB NOT NULL,
+		bench_id    BLOB NOT NULL,
 
 		-- Request
 		model       TEXT,
@@ -43,7 +44,9 @@ CREATE TABLE IF NOT EXISTS run (
 		total_cost  REAL,
 
 		-- AIXC table
-		aixc_idx_seq INTEGER NOT NULL DEFAULT 0
+		aixc_idx_seq INTEGER NOT NULL DEFAULT 0,
+
+		FOREIGN KEY (space_id, bench_id) REFERENCES bench(space_id, id)
 ) STRICT, WITHOUT ROWID",
 );
 
@@ -58,7 +61,7 @@ CREATE TABLE IF NOT EXISTS aixc (
 		mtime             INTEGER NOT NULL,
 
 		-- FKs
-		run_id            BLOB NOT NULL,
+		run_id            BLOB NOT NULL REFERENCES run(id) ON DELETE CASCADE,
 		space_id          BLOB,
 
 		-- Metadata
@@ -127,7 +130,28 @@ CREATE TABLE IF NOT EXISTS ucontent (
 ) STRICT, WITHOUT ROWID",
 );
 
-const ALL_MAIN_TABLES: &[(&str, &str)] = &[UCONTENT_TABLE, RUN_TABLE, AIXC_TABLE, SPACE_TABLE];
+const BENCH_TABLE: (&str, &str) = (
+	"bench",
+	"
+CREATE TABLE IF NOT EXISTS bench (
+		id       BLOB PRIMARY KEY CHECK (length(id) = 16),
+		space_id BLOB NOT NULL REFERENCES space(id),
+		ctime    INTEGER NOT NULL,
+		mtime    INTEGER NOT NULL,
+		ltime    INTEGER NOT NULL CHECK (ltime >= mtime),
+		name     TEXT NOT NULL,
+		position INTEGER,
+		archived INTEGER CHECK (archived IN (0, 1)),
+		UNIQUE (space_id, id),
+
+		CHECK (
+			(name = 'default' AND position IS -1 AND coalesce(archived, 0) = 0)
+			OR (name <> 'default' AND position IS NOT -1)
+		)
+) STRICT, WITHOUT ROWID",
+);
+
+const ALL_MAIN_TABLES: &[(&str, &str)] = &[UCONTENT_TABLE, RUN_TABLE, AIXC_TABLE, SPACE_TABLE, BENCH_TABLE];
 
 // endregion: --- Main Tables
 
@@ -141,6 +165,15 @@ fn create_schema(con: &Connection) -> Result<()> {
 	}
 
 	con.execute("CREATE INDEX IF NOT EXISTS idx_ucontent_hash ON ucontent (hash)", ())?;
+	con.execute(
+		"CREATE INDEX IF NOT EXISTS run_bench_latest ON run (space_id, bench_id, ctime DESC, id DESC)",
+		(),
+	)?;
+	con.execute("CREATE INDEX IF NOT EXISTS aixc_run_id ON aixc (run_id)", ())?;
+	con.execute(
+		"CREATE UNIQUE INDEX IF NOT EXISTS bench_default_space_id ON bench (space_id) WHERE position = -1",
+		(),
+	)?;
 
 	Ok(())
 }

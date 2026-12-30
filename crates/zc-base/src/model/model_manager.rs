@@ -22,7 +22,16 @@ impl ModelManager {
 	/// Should be called at the start of each run
 	pub async fn trim(&self) -> Result<usize> {
 		let db = self.db();
-		let run_count = db.exec("DELETE FROM run", []).await?;
+		let run_count = db
+			.exec_in_tx(|tx| {
+				tx.exec(
+					"UPDATE bench SET ltime = max(ltime, ?1)
+					 WHERE EXISTS (SELECT 1 FROM run WHERE run.space_id = bench.space_id AND run.bench_id = bench.id)",
+					[zc_common::time::now_micro()],
+				)?;
+				tx.exec("DELETE FROM run", [])
+			})
+			.await?;
 
 		Ok(run_count)
 	}

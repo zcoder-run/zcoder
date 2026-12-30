@@ -1,6 +1,6 @@
 // region:    --- Modules
 
-mod action;
+mod actions;
 mod app;
 mod assets;
 mod comp;

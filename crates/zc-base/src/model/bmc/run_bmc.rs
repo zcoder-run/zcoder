@@ -1,10 +1,12 @@
 use super::UcontentBmc;
+use super::bench_bmc::touch_bench;
 use crate::model::db::DbTx;
 use crate::model::support::{DEFAULT_LIST_LIMIT, DbBmc};
 use crate::model::{
 	AirBmc, EntityAction, EntityType, Id, ModelChangeEvent, ModelManager, RelIds, Result, Run, RunForCreate,
 	RunForUpdate, get_model_bus,
 };
+use modql::SqliteFromRow;
 use modql::filter::ListOptions;
 use rusqlite::params;
 use uuid::Uuid;
@@ -24,31 +26,38 @@ impl RunBmc {
 	pub async fn create(mm: &ModelManager, run_c: RunForCreate) -> Result<Id> {
 		let id = Id::from(&Uuid::now_v7());
 		let space_id = run_c.space_id;
-		let created_payloads = mm
-			.db()
+		let bench_id = run_c.bench_id;
+		mm.db()
 			.exec_in_tx(|tx| {
-				let mut created_payloads = Vec::new();
-				let prompt_uc_id = resolve_payload(tx, run_c.prompt.as_deref(), &mut created_payloads)?;
-				let answer_uc_id = resolve_payload(tx, run_c.answer.as_deref(), &mut created_payloads)?;
+				let active: Option<i64> = tx.exec_returning_as_optional(
+					"SELECT 1 FROM bench WHERE space_id = ?1 AND id = ?2 AND coalesce(archived, 0) = 0",
+					(space_id, bench_id),
+				)?;
+				if active.is_none() {
+					return Err("The target bench is unavailable in this workspace".into());
+				}
+
+				let now = now_micro();
+				let prompt_uc_id = resolve_payload(tx, run_c.prompt.as_deref())?;
+				let answer_uc_id = resolve_payload(tx, run_c.answer.as_deref())?;
 
 				tx.exec(
-					"INSERT INTO run (id, space_id, prompt_uc_id, answer_uc_id, ctime, mtime)
-					 VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-					params![id, space_id, prompt_uc_id, answer_uc_id, now_micro()],
+					"INSERT INTO run (id, space_id, bench_id, prompt_uc_id, answer_uc_id, ctime, mtime)
+					 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+					params![id, space_id, bench_id, prompt_uc_id, answer_uc_id, now],
 				)?;
 
-				Ok(created_payloads)
+				touch_bench(tx, space_id, bench_id, now)
 			})
 			.await?;
 
-		publish_run_write(created_payloads, EntityAction::Created, id, space_id);
+		publish_run_write(EntityAction::Created, id, RunScope { space_id, bench_id });
 		Ok(id)
 	}
 
 	#[allow(unused)]
 	pub async fn update(mm: &ModelManager, id: Id, run_u: RunForUpdate) -> Result<usize> {
 		let RunForUpdate {
-			space_id,
 			prompt,
 			answer,
 			error,
@@ -56,8 +65,7 @@ impl RunBmc {
 			end_state,
 			total_cost,
 		} = run_u;
-		if space_id.is_none()
-			&& prompt.is_none()
+		if prompt.is_none()
 			&& answer.is_none()
 			&& error.is_none()
 			&& end.is_none()
@@ -70,38 +78,39 @@ impl RunBmc {
 		let change = mm
 			.db()
 			.exec_in_tx(|tx| {
-				let exists: Option<i64> = tx.exec_returning_as_optional("SELECT 1 FROM run WHERE id = ?1", [id])?;
-				if exists.is_none() {
+				let Some(scope) = RunScope::find(tx, id)? else {
+					return Ok(None);
+				};
+
+				let prompt_uc_id = resolve_payload(tx, prompt.as_deref())?;
+				let answer_uc_id = resolve_payload(tx, answer.as_deref())?;
+				let error_uc_id = resolve_payload(tx, error.as_deref())?;
+
+				let now = now_micro();
+				let count = tx.exec(
+					"UPDATE run SET
+						prompt_uc_id = COALESCE(?2, prompt_uc_id),
+						answer_uc_id = COALESCE(?3, answer_uc_id),
+						error_uc_id = COALESCE(?4, error_uc_id),
+						end = COALESCE(?5, end),
+						end_state = COALESCE(?6, end_state),
+						total_cost = COALESCE(?7, total_cost),
+						mtime = ?8
+					 WHERE id = ?1",
+					params![id, prompt_uc_id, answer_uc_id, error_uc_id, end, end_state, total_cost, now],
+				)?;
+				if count == 0 {
 					return Ok(None);
 				}
-
-				let mut created_payloads = Vec::new();
-				let prompt_uc_id = resolve_payload(tx, prompt.as_deref(), &mut created_payloads)?;
-				let answer_uc_id = resolve_payload(tx, answer.as_deref(), &mut created_payloads)?;
-				let error_uc_id = resolve_payload(tx, error.as_deref(), &mut created_payloads)?;
-
-				let space_id: Option<Id> = tx.exec_returning_as(
-					"UPDATE run SET
-						space_id = COALESCE(?2, space_id),
-						prompt_uc_id = COALESCE(?3, prompt_uc_id),
-						answer_uc_id = COALESCE(?4, answer_uc_id),
-						error_uc_id = COALESCE(?5, error_uc_id),
-						end = COALESCE(?6, end),
-						end_state = COALESCE(?7, end_state),
-						total_cost = COALESCE(?8, total_cost),
-						mtime = ?9
-					 WHERE id = ?1 RETURNING space_id",
-					params![id, space_id, prompt_uc_id, answer_uc_id, error_uc_id, end, end_state, total_cost, now_micro()],
-				)?;
-
-				Ok(Some((created_payloads, space_id)))
+				touch_bench(tx, scope.space_id, scope.bench_id, now)?;
+				Ok(Some(scope))
 			})
 			.await?;
 
-		let Some((created_payloads, space_id)) = change else {
+		let Some(scope) = change else {
 			return Ok(0);
 		};
-		publish_run_write(created_payloads, EntityAction::Updated, id, space_id);
+		publish_run_write(EntityAction::Updated, id, scope);
 		Ok(1)
 	}
 
@@ -127,6 +136,15 @@ impl RunBmc {
 		mm.db().fetch_all(&sql, [limit]).await
 	}
 
+	/// Reads the newest run in the requested bench by creation time and ID.
+	pub async fn latest_for_bench(mm: &ModelManager, space_id: Id, bench_id: Id) -> Result<Option<Run>> {
+		let sql = format!(
+			"SELECT * FROM ({RUN_PROJECTION}) AS run
+			 WHERE space_id = ?1 AND bench_id = ?2 ORDER BY ctime DESC, id DESC LIMIT 1"
+		);
+		mm.db().fetch_first(&sql, (space_id, bench_id)).await
+	}
+
 	pub async fn recompute_total_cost(mm: &ModelManager, run_id: Id) -> Result<f64> {
 		let airs = AirBmc::list_for_run(mm, run_id).await?;
 		let total_cost: f64 = airs.iter().filter_map(|a| a.cost).sum();
@@ -144,7 +162,7 @@ impl RunBmc {
 // region:    --- Support
 
 const RUN_PROJECTION: &str = "
-	SELECT r.id, r.space_id, r.ctime, r.mtime,
+	SELECT r.id, r.space_id, r.bench_id, r.ctime, r.mtime,
 	       p.content AS prompt, a.content AS answer, e.content AS error,
 	       r.end, r.end_state, r.total_cost, r.aixc_idx_seq
 	FROM run AS r
@@ -152,38 +170,49 @@ const RUN_PROJECTION: &str = "
 	LEFT JOIN ucontent AS a ON a.id = r.answer_uc_id
 	LEFT JOIN ucontent AS e ON e.id = r.error_uc_id";
 
-fn resolve_payload(tx: &DbTx<'_>, text: Option<&str>, created_payloads: &mut Vec<Id>) -> Result<Option<Id>> {
+fn resolve_payload(tx: &DbTx<'_>, text: Option<&str>) -> Result<Option<Id>> {
 	let Some(text) = text else {
 		return Ok(None);
 	};
-	let (id, inserted) = UcontentBmc::get_or_create_for_text_in_tx(tx, text, false)?;
-	if inserted {
-		created_payloads.push(id);
-	}
+	let (id, _) = UcontentBmc::get_or_create_for_text_in_tx(tx, text, false)?;
 	Ok(Some(id))
 }
 
-fn publish_run_write(created_payloads: Vec<Id>, action: EntityAction, id: Id, space_id: Option<Id>) {
-	let bus = get_model_bus();
-	for payload_id in created_payloads {
-		bus.publish(ModelChangeEvent::new(
-			EntityType::Ucontent,
-			EntityAction::Created,
-			Some(payload_id),
-			RelIds::default(),
-		));
-	}
-	bus.publish(ModelChangeEvent::new(
+fn publish_run_write(action: EntityAction, id: Id, scope: RunScope) {
+	get_model_bus().publish(ModelChangeEvent::new_with_bench(
 		RunBmc::ENTITY_TYPE,
 		action,
 		Some(id),
-		RelIds { run_id: None, space_id },
+		RelIds { run_id: None, space_id: Some(scope.space_id) },
+		Some(scope.bench_id),
 	));
+}
+
+#[derive(SqliteFromRow)]
+pub(super) struct RunScope {
+	pub(super) space_id: Id,
+	pub(super) bench_id: Id,
+}
+
+/// Transaction-local ownership lookup.
+impl RunScope {
+	pub(super) fn find(tx: &DbTx<'_>, run_id: Id) -> Result<Option<Self>> {
+		tx.fetch_first("SELECT space_id, bench_id FROM run WHERE id = ?1", [run_id])
+	}
 }
 
 // endregion: --- Support
 
 // region:    --- Tests
+
+#[cfg(test)]
+pub(crate) async fn run_create_fixture(mm: &ModelManager) -> Result<RunForCreate> {
+	use crate::model::{BenchBmc, SpaceBmc};
+
+	let space_id = SpaceBmc::get_or_create_by_dir(mm, "/tmp/zc-test-run-fixture", None).await?;
+	let bench = BenchBmc::get_default(mm, space_id).await?;
+	Ok(RunForCreate { space_id, bench_id: bench.id, prompt: None, answer: None })
+}
 
 #[cfg(test)]
 mod tests {
@@ -197,9 +226,9 @@ mod tests {
 		// -- Fixture
 		let mm = get_model_manager()?;
 		let run_c = RunForCreate {
-			space_id: None,
 			prompt: Some("Why is shy red?".to_string()),
 			answer: Some("Because not happy.".to_string()),
+			..run_create_fixture(mm).await?
 		};
 
 		// -- Exec
@@ -217,9 +246,9 @@ mod tests {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
 		let run_c = RunForCreate {
-			space_id: None,
 			prompt: Some("compute task".to_string()),
 			answer: None,
+			..run_create_fixture(mm).await?
 		};
 		let id = RunBmc::create(mm, run_c).await?;
 
@@ -248,9 +277,9 @@ mod tests {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
 		let run_c = RunForCreate {
-			space_id: None,
 			prompt: Some("cost aggregate test".to_string()),
 			answer: None,
+			..run_create_fixture(mm).await?
 		};
 		let run_id = RunBmc::create(mm, run_c).await?;
 
@@ -301,11 +330,13 @@ mod tests {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
 		let mut bus_rx = crate::model::get_model_bus().subscribe();
-		let test_space_id = Id::default();
+		let fixture = run_create_fixture(mm).await?;
+		let test_space_id = fixture.space_id;
+		let bench_id = fixture.bench_id;
 		let run_c = RunForCreate {
-			space_id: Some(test_space_id),
 			prompt: Some("space test".to_string()),
 			answer: None,
+			..fixture
 		};
 
 		// -- Exec
@@ -313,7 +344,8 @@ mod tests {
 
 		// -- Check
 		let run = RunBmc::get(mm, run_id).await?;
-		assert_eq!(run.space_id, Some(test_space_id));
+		assert_eq!(run.space_id, test_space_id);
+		assert_eq!(run.bench_id, bench_id);
 
 		let event = loop {
 			let evt = bus_rx.recv().await?;
@@ -322,6 +354,7 @@ mod tests {
 			}
 		};
 		assert_eq!(event.rel_ids.space_id, Some(test_space_id));
+		assert_eq!(event.bench_id, Some(bench_id));
 
 		Ok(())
 	}

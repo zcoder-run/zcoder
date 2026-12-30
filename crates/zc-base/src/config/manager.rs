@@ -69,7 +69,7 @@ impl ConfigManager {
 		let space = match SpaceBmc::get(mm, space_id).await {
 			Ok(space) => space,
 			Err(_) => {
-				tracing::warn!("->> unknown space_id '{space_id}', falling back to base config");
+				tracing::warn!("unknown space_id '{space_id}', falling back to base config");
 				self.refresh_if_modified()?;
 				return Ok(self.get_config());
 			}
@@ -81,8 +81,7 @@ impl ConfigManager {
 
 	/// Resolves the effective configuration for a workspace directory, layering
 	/// the base configs and the workspace config fresh from disk on every call.
-	pub fn resolve_for_space_dir(&self, space_id: Id, space_dir: &SPath) -> Result<Config> {
-		tracing::debug!("->> resolving fresh config for space_id {space_id}");
+	pub fn resolve_for_space_dir(&self, _space_id: Id, space_dir: &SPath) -> Result<Config> {
 		let space_config_path = space_dir.join(".zcoder").join("config.toml");
 		self.layer_space_config(&space_config_path)
 	}

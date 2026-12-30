@@ -115,7 +115,12 @@ impl RouterServer {
 		}
 		let (tx, rx) = mpsc::channel(32);
 		self.app_open_tx = Some(tx);
-		Ok((rx, AppControl { registry: self.registry.clone() }))
+		Ok((
+			rx,
+			AppControl {
+				registry: self.registry.clone(),
+			},
+		))
 	}
 
 	/// Runs the accept loop plus the two event fan-out loops.
@@ -146,8 +151,15 @@ impl RouterServer {
 			let registry = registry.clone();
 			let app_open_tx = app_open_tx.clone();
 			tokio::spawn(async move {
-				if let Err(err) =
-					handle_conn(stream, exec_cmd_tx, model_rpc_cmd_tx, space_resolver, registry, app_open_tx).await
+				if let Err(err) = handle_conn(
+					stream,
+					exec_cmd_tx,
+					model_rpc_cmd_tx,
+					space_resolver,
+					registry,
+					app_open_tx,
+				)
+				.await
 				{
 					tracing::error!("->> service connection error: {err}");
 				}
@@ -245,7 +257,9 @@ async fn handle_conn(
 	};
 
 	let attach = match first.data {
-		RouterMsgData::Attach(info) => Ok((ClientRole::Workspace, info)),
+		RouterMsgData::Attach(_) => Err(Error::custom(
+			"unversioned workspace attach is no longer supported; update the client and zc base together",
+		)),
 		RouterMsgData::AttachRole { version, role, info } if version == ROUTER_ROLE_VERSION => Ok((role, info)),
 		RouterMsgData::AttachRole { version, .. } => Err(Error::custom(format!(
 			"incompatible router protocol version {version}; zc base expects {ROUTER_ROLE_VERSION}"
@@ -309,45 +323,73 @@ async fn handle_conn(
 
 	// -- Read loop, one routed message at a time.
 	let read_loop = async {
-	while let Some(mut msg) = reader.read_frame().await? {
-		match (role, &msg.data) {
-			(ClientRole::Workspace | ClientRole::AppControl, RouterMsgData::ModelRpcReq(ModelRpcReq::WorkspaceCatalog)) => {
-				let registry = registry.clone();
-				if let Err(err) = route_model_rpc_req(
-					&model_rpc_cmd_tx,
-					&res_tx,
-					msg.msg_id,
-					space_id,
-					ModelRpcReq::WorkspaceCatalog,
-					move |reply| registry.apply_open_status(reply),
-				)
-				.await
-				{
-					tracing::error!("->> workspace catalog route error: {err}");
+		while let Some(mut msg) = reader.read_frame().await? {
+			match (role, &msg.data) {
+				(
+					ClientRole::Workspace | ClientRole::AppControl,
+					RouterMsgData::ModelRpcReq(ModelRpcReq::WorkspaceCatalog),
+				) => {
+					let registry = registry.clone();
+					if let Err(err) = route_model_rpc_req(
+						&model_rpc_cmd_tx,
+						&res_tx,
+						msg.msg_id,
+						space_id,
+						None,
+						ModelRpcReq::WorkspaceCatalog,
+						move |reply| registry.apply_open_status(reply),
+					)
+					.await
+					{
+						tracing::error!("->> workspace catalog route error: {err}");
+					}
 				}
-			}
-			(ClientRole::Workspace, RouterMsgData::Exec(_) | RouterMsgData::ModelRpcReq(_)) => {
-				msg.space_id = space_id;
-				if let Err(err) = route(&exec_cmd_tx, &model_rpc_cmd_tx, &res_tx, msg).await {
-					tracing::error!("->> route error: {err}");
+				(ClientRole::Workspace, RouterMsgData::ModelRpcReq(_)) => {
+					let RouterMsgData::ModelRpcReq(req) = msg.data else {
+						break;
+					};
+					if let Err(err) = route_model_rpc_req(
+						&model_rpc_cmd_tx,
+						&res_tx,
+						msg.msg_id,
+						space_id,
+						Some(space_id),
+						req,
+						std::convert::identity,
+					)
+					.await
+					{
+						tracing::error!("->> route error: {err}");
+					}
 				}
-			}
-			(ClientRole::Launcher, RouterMsgData::AppOpen(_)) => {
-				let RouterMsgData::AppOpen(req) = msg.data else {
+				(ClientRole::Workspace, RouterMsgData::Exec(_)) => {
+					msg.space_id = space_id;
+					if let Err(err) = route(&exec_cmd_tx, &model_rpc_cmd_tx, &res_tx, msg).await {
+						tracing::error!("->> route error: {err}");
+					}
+				}
+				(ClientRole::Launcher, RouterMsgData::AppOpen(_)) => {
+					let RouterMsgData::AppOpen(req) = msg.data else {
+						break;
+					};
+					let data = match dispatch_app_open(app_open_tx.as_ref(), req).await {
+						Ok(result) => RouterMsgData::AppOpenOk(result),
+						Err(err) => RouterMsgData::AppOpenErr(err.reason()),
+					};
+					res_tx
+						.send(RouterMsg {
+							msg_id: msg.msg_id,
+							space_id,
+							data,
+						})
+						.await?;
+				}
+				_ => {
+					tracing::warn!("message not allowed for connection role {role:?}");
 					break;
-				};
-				let data = match dispatch_app_open(app_open_tx.as_ref(), req).await {
-					Ok(result) => RouterMsgData::AppOpenOk(result),
-					Err(err) => RouterMsgData::AppOpenErr(err.reason()),
-				};
-				res_tx.send(RouterMsg { msg_id: msg.msg_id, space_id, data }).await?;
-			}
-			_ => {
-				tracing::warn!("->> message not allowed for connection role {role:?}");
-				break;
+				}
 			}
 		}
-	}
 		Ok::<(), Error>(())
 	};
 
@@ -474,7 +516,10 @@ impl ConnRegistry {
 			entry.ready = true;
 			let opened_space = open_space_id(entry);
 			if let Some(space_id) = opened_space
-				&& !inner.conns.iter().any(|(&id, entry)| id != conn_id && open_space_id(entry) == Some(space_id))
+				&& !inner
+					.conns
+					.iter()
+					.any(|(&id, entry)| id != conn_id && open_space_id(entry) == Some(space_id))
 			{
 				self.catalog_changes.send_replace(());
 			}
@@ -485,7 +530,10 @@ impl ConnRegistry {
 
 	fn app_sender(&self) -> Option<RouterMsgTx> {
 		let inner = self.inner.lock().unwrap_or_else(|err| err.into_inner());
-		inner.conns.values().find(|entry| entry.ready && entry.role == ClientRole::AppControl)
+		inner
+			.conns
+			.values()
+			.find(|entry| entry.ready && entry.role == ClientRole::AppControl)
 			.map(|entry| entry.res_tx.clone())
 	}
 
@@ -530,22 +578,26 @@ impl ConnRegistry {
 			inner
 				.conns
 				.values()
-				.filter(|entry| entry.ready && entry.role == ClientRole::Workspace && client_filter(entry.space_id, &msg))
+				.filter(|entry| {
+					entry.ready && entry.role == ClientRole::Workspace && client_filter(entry.space_id, &msg)
+				})
 				.map(|entry| entry.res_tx.clone())
 				.collect()
 		};
 
 		for res_tx in targets {
 			if let Err(err) = res_tx.send(msg.clone()).await {
-				tracing::warn!("->> failed to deliver event to a connection: {err}");
+				tracing::warn!("failed to deliver event to a connection: {err}");
 			}
 		}
 	}
 }
 
 fn open_space_id(entry: &ConnEntry) -> Option<Id> {
-	(entry.ready && entry.role == ClientRole::Workspace && matches!(entry.client_info.kind, ClientKind::Tui | ClientKind::App))
-		.then_some(entry.space_id)
+	(entry.ready
+		&& entry.role == ClientRole::Workspace
+		&& matches!(entry.client_info.kind, ClientKind::Tui | ClientKind::App))
+	.then_some(entry.space_id)
 }
 
 /// Removes the connection from the registry when the connection task ends.
@@ -649,6 +701,43 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn test_server_rejects_incompatible_workspace_attach() -> Result<()> {
+		// -- Setup & Fixtures
+		let resolver: Arc<dyn SpaceResolver> = Arc::new(StubResolver {
+			id: test_space_id("1")?,
+			fail: false,
+		});
+		let (socket_path, watch) = start_test_server("zc-router-test-attach-incompatible.sock", resolver).await?;
+		let info = ClientInfo::from_space_dir("/home/dev/zc-space");
+		let attempts = [
+			(RouterMsgData::Attach(info.clone()), "unversioned workspace attach"),
+			(
+				RouterMsgData::AttachRole {
+					version: ROUTER_ROLE_VERSION - 1,
+					role: ClientRole::Workspace,
+					info,
+				},
+				"incompatible router protocol version",
+			),
+		];
+
+		// -- Exec & Check
+		for (data, expected) in attempts {
+			let (read_half, write_half) = UnixStream::connect(&socket_path).await?.into_split();
+			let mut reader = WireReader::<_, RouterMsg>::new(read_half);
+			let mut writer = WireWriter::<_, RouterMsg>::new(write_half);
+			let msg = RouterMsg::new(data);
+			writer.write_frame(&msg).await?;
+			let reply = reader.read_frame().await?.ok_or("missing attach rejection")?;
+			assert_eq!(reply.msg_id, msg.msg_id);
+			assert!(matches!(reply.data, RouterMsgData::AttachErr(reason) if reason.contains(expected)));
+			assert!(reader.read_frame().await?.is_none());
+			assert_eq!(watch.count(), 0);
+		}
+		Ok(())
+	}
+
+	#[tokio::test]
 	async fn test_server_registry_count_tracks_connections() -> Result<()> {
 		// -- Setup & Fixtures
 		let (registry, watch) = ConnRegistry::new();
@@ -744,7 +833,11 @@ mod tests {
 		RouterMsg {
 			msg_id: MsgId::new(msg_id),
 			space_id: Id::default(),
-			data: RouterMsgData::Attach(ClientInfo::from_space_dir(space_dir)),
+			data: RouterMsgData::AttachRole {
+				version: ROUTER_ROLE_VERSION,
+				role: ClientRole::Workspace,
+				info: ClientInfo::from_space_dir(space_dir),
+			},
 		}
 	}
 

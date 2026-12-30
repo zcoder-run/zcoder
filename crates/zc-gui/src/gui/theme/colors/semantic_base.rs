@@ -44,15 +44,16 @@ pub(in crate::gui) struct BaseColors {
 /// Scheme mapping
 impl BaseColors {
 	pub(super) fn from_scheme(s: &ColorScheme) -> Self {
+		let window_black = oklch(0., 0., 0.);
 		Self {
 			txt_primary: s.dl(s.chrome.s100(), s.chrome.s900()),
 			win_border: s.dl(s.chrome.s950(), s.chrome.s200()),
-			win_background: s.dl(s.chrome.s900(), s.chrome.s050()),
+			win_background: s.dl(window_black, s.chrome.s050()),
 			bkg_switcher: s.dl(s.chrome.s950(), s.chrome.s100()),
 			txt_switcher_inactive: s.dl(s.chrome.s400(), s.chrome.s700()),
 
 			bkg_navigation: s.dl(s.slate.s900(), s.slate.s100()),
-			bkg_content: s.dl(s.slate.s850(), s.slate.s150()),
+			bkg_content: s.dl(window_black, s.slate.s150()),
 			bkg_surface_raised: s.dl(s.slate.s800(), s.slate.s200()),
 			bkg_surface_emphasized: s.dl(s.slate.s700(), s.slate.s300()),
 			bkg_popup: s.dl(s.slate.s800(), s.slate.s150()),

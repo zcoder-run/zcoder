@@ -12,7 +12,7 @@ async fn test_model_run_bmc_create_preserves_plain_text_and_empty_values() -> Re
 	let input = RunForCreate {
 		prompt: Some(text.into()),
 		answer: Some(String::new()),
-		..Default::default()
+		..run_create_fixture(&mm).await?
 	};
 
 	// -- Exec
@@ -42,13 +42,14 @@ async fn test_model_run_bmc_update_preserves_omitted_payloads_and_publishes_scop
 	// -- Setup & Fixtures
 	let mm = ModelManager::new()?;
 	let mut events = get_model_bus().subscribe();
-	let space_id = Id::from(&Uuid::now_v7());
+	let fixture = run_create_fixture(&mm).await?;
+	let space_id = fixture.space_id;
+	let bench_id = fixture.bench_id;
 	let id = RunBmc::create(
 		&mm,
 		RunForCreate {
-			space_id: Some(space_id),
 			prompt: Some("Original prompt".into()),
-			..Default::default()
+			..fixture
 		},
 	)
 	.await?;
@@ -94,18 +95,15 @@ async fn test_model_run_bmc_update_preserves_omitted_payloads_and_publishes_scop
 	assert_eq!(
 		actual,
 		[
-			(EntityType::Ucontent, EntityAction::Created, Some(prompt_uc_id)),
 			(EntityType::Run, EntityAction::Created, Some(id)),
-			(EntityType::Ucontent, EntityAction::Created, Some(answer_uc_id)),
 			(EntityType::Run, EntityAction::Updated, Some(id)),
-			(EntityType::Ucontent, EntityAction::Created, Some(error_uc_id)),
 			(EntityType::Run, EntityAction::Updated, Some(id)),
 			(EntityType::Run, EntityAction::Updated, Some(id)),
 		]
 	);
 	for event in matching {
-		let expected_space = (event.entity == EntityType::Run).then_some(space_id);
-		assert_eq!(event.rel_ids, RelIds { run_id: None, space_id: expected_space });
+		assert_eq!(event.rel_ids, RelIds { run_id: None, space_id: Some(space_id) });
+		assert_eq!(event.bench_id, Some(bench_id));
 	}
 	Ok(())
 }
@@ -117,12 +115,12 @@ async fn test_model_run_bmc_shares_payloads_across_runs_and_retains_them_on_dele
 	let text = "Shared run payload";
 	let first = RunBmc::create(
 		&mm,
-		RunForCreate { prompt: Some(text.into()), answer: Some(text.into()), ..Default::default() },
+		RunForCreate { prompt: Some(text.into()), answer: Some(text.into()), ..run_create_fixture(&mm).await? },
 	)
 	.await?;
 	let second = RunBmc::create(
 		&mm,
-		RunForCreate { prompt: Some(text.into()), ..Default::default() },
+		RunForCreate { prompt: Some(text.into()), ..run_create_fixture(&mm).await? },
 	)
 	.await?;
 
@@ -154,7 +152,7 @@ async fn test_model_run_bmc_shares_payloads_across_runs_and_retains_them_on_dele
 async fn test_model_run_bmc_update_empty_and_missing_do_not_write_or_publish() -> Result<()> {
 	// -- Setup & Fixtures
 	let mm = ModelManager::new()?;
-	let id = RunBmc::create(&mm, RunForCreate::default()).await?;
+	let id = RunBmc::create(&mm, run_create_fixture(&mm).await?).await?;
 	let missing_id = Id::default();
 	mm.db().exec("UPDATE run SET mtime = 0 WHERE id = ?1", [id]).await?;
 	let mut events = get_model_bus().subscribe();
@@ -182,7 +180,7 @@ async fn test_model_run_bmc_update_empty_and_missing_do_not_write_or_publish() -
 async fn test_model_run_bmc_update_rolls_back_payload_when_run_write_fails() -> Result<()> {
 	// -- Setup & Fixtures
 	let mm = ModelManager::new()?;
-	let id = RunBmc::create(&mm, RunForCreate::default()).await?;
+	let id = RunBmc::create(&mm, run_create_fixture(&mm).await?).await?;
 	let mut events = get_model_bus().subscribe();
 	mm.db()
 		.exec(
@@ -213,10 +211,10 @@ async fn test_model_run_bmc_list_orders_and_limits_hydrated_runs() -> Result<()>
 	let mm = ModelManager::new()?;
 	let text_id = RunBmc::create(
 		&mm,
-		RunForCreate { prompt: Some("List payload".into()), ..Default::default() },
+		RunForCreate { prompt: Some("List payload".into()), ..run_create_fixture(&mm).await? },
 	)
 	.await?;
-	let empty_id = RunBmc::create(&mm, RunForCreate::default()).await?;
+	let empty_id = RunBmc::create(&mm, run_create_fixture(&mm).await?).await?;
 	let (first, second) = if text_id.as_uuid() < empty_id.as_uuid() {
 		(text_id, empty_id)
 	} else {
@@ -236,6 +234,37 @@ async fn test_model_run_bmc_list_orders_and_limits_hydrated_runs() -> Result<()>
 	let empty_run = all.iter().find(|run| run.id == empty_id).ok_or("Should list the run without text")?;
 	assert_eq!(text_run.prompt.as_deref(), Some("List payload"));
 	assert_eq!(empty_run.prompt, None);
+	Ok(())
+}
+
+#[tokio::test]
+async fn test_model_run_bmc_latest_for_bench_and_archived_ownership() -> Result<()> {
+	// -- Setup & Fixtures
+	use crate::model::SpaceBmc;
+
+	let mm = ModelManager::new()?;
+	let fixture = run_create_fixture(&mm).await?;
+	let space_id = fixture.space_id;
+	let bench_id = fixture.bench_id;
+	let other_space = SpaceBmc::get_or_create_by_dir(&mm, "/tmp/zc-test-run-other-workspace", None).await?;
+	let first = RunBmc::create(&mm, fixture.clone()).await?;
+	let second = RunBmc::create(&mm, fixture.clone()).await?;
+	mm.db().exec("UPDATE run SET ctime = 1 WHERE id = ?1", [first]).await?;
+	mm.db().exec("UPDATE run SET ctime = 2 WHERE id = ?1", [second]).await?;
+	let replacement = SpaceBmc::archive_default_bench(&mm, space_id).await?;
+
+	// -- Exec
+	let mismatched = RunBmc::create(&mm, RunForCreate { space_id: other_space, ..fixture.clone() }).await;
+	let archived = RunBmc::create(&mm, fixture).await;
+	RunBmc::update(&mm, first, RunForUpdate { answer: Some("Edited older run".into()), ..Default::default() }).await?;
+	let latest = RunBmc::latest_for_bench(&mm, space_id, bench_id).await?;
+
+	// -- Check
+	assert!(mismatched.is_err());
+	assert!(archived.is_err());
+	assert_eq!(latest.ok_or("Should find the latest archived-bench run")?.id, second);
+	assert!(RunBmc::latest_for_bench(&mm, other_space, bench_id).await?.is_none());
+	assert!(RunBmc::latest_for_bench(&mm, space_id, replacement.new_default_bench_id).await?.is_none());
 	Ok(())
 }
 

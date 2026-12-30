@@ -36,6 +36,24 @@ impl Db {
 	where
 		F: FnOnce(&DbTx) -> Result<R>,
 	{
+		self.exec_in_tx_sync(f)
+	}
+
+	pub(in crate::model) async fn exec_in_blocking_tx<R, F>(&self, f: F) -> Result<R>
+	where
+		R: Send + 'static,
+		F: FnOnce(&DbTx) -> Result<R> + Send + 'static,
+	{
+		let db = self.clone();
+		tokio::task::spawn_blocking(move || db.exec_in_tx_sync(f))
+			.await
+			.map_err(crate::model::Error::custom_from_err)?
+	}
+
+	fn exec_in_tx_sync<R, F>(&self, f: F) -> Result<R>
+	where
+		F: FnOnce(&DbTx) -> Result<R>,
+	{
 		let mut conn_g = self.con.lock()?;
 		let tx = conn_g.transaction()?;
 		let tx_db = DbTx { tx: &tx };

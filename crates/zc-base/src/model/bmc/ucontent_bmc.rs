@@ -1,7 +1,7 @@
 use crate::model::db::DbTx;
 use crate::model::support::DbBmc;
 use crate::model::support::prep_fields::prep_fields_for_create;
-use crate::model::{EntityAction, EntityType, Id, ModelChangeEvent, ModelManager, RelIds, Result, UcontentForCreate, get_model_bus};
+use crate::model::{EntityType, Id, ModelManager, Result, UcontentForCreate};
 use modql::field::HasSqliteFields;
 use rusqlite::params_from_iter;
 use zc_common::hash::B3Hasher;
@@ -13,19 +13,10 @@ impl UcontentBmc {
 	/// Stores text if its digest is not already present and returns the payload ID.
 	/// The JSON flag is included in the digest but does not validate the text.
 	pub async fn get_or_create_for_text(mm: &ModelManager, content: &str, is_json: bool) -> Result<Id> {
-		let (id, inserted) = mm
+		let (id, _) = mm
 			.db()
 			.exec_in_tx(|tx| Self::get_or_create_for_text_in_tx(tx, content, is_json))
 			.await?;
-
-		if inserted {
-			get_model_bus().publish(ModelChangeEvent::new(
-				Self::ENTITY_TYPE,
-				EntityAction::Created,
-				Some(id),
-				RelIds::default(),
-			));
-		}
 
 		Ok(id)
 	}

@@ -229,7 +229,7 @@ mod uds_tests {
 		let watch = server.conn_watch();
 		tokio::spawn(async move {
 			if let Err(err) = server.run().await {
-				tracing::error!("->> test server stopped: {err}");
+				tracing::error!("test server stopped: {err}");
 			}
 		});
 
@@ -370,6 +370,134 @@ mod uds_tests {
 
 		model_tx.send(RouterMsg::new(RouterMsgData::WorkspaceCatalogChanged)).await?;
 		tokio::time::timeout(wait, changes.changed()).await??;
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn test_router_client_uds_bench_reads_use_assigned_space() -> Result<()> {
+		// -- Setup & Fixtures
+		use crate::{ModelRpcReq, bench_get_default, bench_list_active};
+		use zc_core::model::{Bench, EpochUs};
+
+		let (socket_path, _watch, mut rpc_rx, _model_tx) =
+			start_server("zc-router-test-uds-bench-reads.sock", Arc::new(PathStubResolver)).await?;
+		let client = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-a")).await?;
+		let assigned = client.space_id().ok_or("missing assigned space")?;
+		let other = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-b")).await?;
+		let other_space = other.space_id().ok_or("missing other space")?;
+		assert_ne!(assigned, other_space);
+		let now = EpochUs::now();
+		tokio::spawn(async move {
+			let bench_for_space = |space_id: Option<Id>| {
+				let space_id = space_id.ok_or_else(|| ModelRpcError::custom("missing assigned space"))?;
+				Ok(Bench {
+					id: Id::default(),
+					space_id,
+					ctime: now,
+					mtime: now,
+					ltime: now,
+					name: "default".into(),
+					position: Some(-1),
+					archived: None,
+				})
+			};
+			while let Ok(cmd) = rpc_rx.recv().await {
+				match cmd {
+					ModelRpcCmd::BenchGetDefault { space_id, res_tx } => {
+						res_tx.send(ModelRpcReply::BenchGetDefault(bench_for_space(space_id)));
+					}
+					ModelRpcCmd::BenchListActive { space_id, res_tx } => {
+						res_tx.send(ModelRpcReply::BenchListActive(
+							bench_for_space(space_id).map(|bench| vec![bench]),
+						));
+					}
+					_ => {}
+				}
+			}
+		});
+		let wait = Duration::from_secs(1);
+
+		// -- Exec
+		let default = tokio::time::timeout(wait, bench_get_default(&client)).await??;
+		let active = tokio::time::timeout(wait, bench_list_active(&other)).await??;
+		let mut msg = RouterMsg::new(RouterMsgData::ModelRpcReq(ModelRpcReq::BenchListActive));
+		msg.space_id = other_space;
+		let (res_tx, res_rx) = new_once("test_bench_list_assigned_space");
+		client.register_pending(msg.msg_id, res_tx)?;
+		client.send(msg).await?;
+		let reply = tokio::time::timeout(wait, res_rx.recv()).await??;
+
+		// -- Check
+		assert_eq!(default.space_id, assigned);
+		assert_eq!(active.len(), 1);
+		assert_eq!(active[0].space_id, other_space);
+		let ModelRpcReply::BenchListActive(scoped) = reply else {
+			return Err("unexpected bench reply".into());
+		};
+		let scoped = scoped?;
+		assert_eq!(scoped.len(), 1);
+		assert_eq!(scoped[0].space_id, assigned);
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn test_router_client_uds_latest_run_uses_assigned_space() -> Result<()> {
+		// -- Setup & Fixtures
+		use crate::{ModelRpcReq, run_latest_for_bench};
+		use zc_core::model::{EpochUs, Run};
+
+		let (socket_path, _watch, mut rpc_rx, _model_tx) =
+			start_server("zc-router-test-uds-latest-run.sock", Arc::new(PathStubResolver)).await?;
+		let owner = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-a")).await?;
+		let other = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-b")).await?;
+		let owner_space = owner.space_id().ok_or("missing owner space")?;
+		let other_space = other.space_id().ok_or("missing other space")?;
+		assert_ne!(owner_space, other_space);
+		let bench_id = Id::try_from("00000000-0000-0000-0000-000000000003".to_string())?;
+		let run_id = Id::try_from("00000000-0000-0000-0000-000000000004".to_string())?;
+		let now = EpochUs::now();
+		tokio::spawn(async move {
+			while let Ok(ModelRpcCmd::RunLatestForBench {
+				space_id,
+				bench_id: target,
+				res_tx,
+			}) = rpc_rx.recv().await
+			{
+				let run = (space_id == Some(owner_space) && target == bench_id).then(|| Run {
+					id: run_id,
+					space_id: owner_space,
+					bench_id,
+					ctime: now,
+					mtime: now,
+					prompt: Some("Stored prompt".into()),
+					answer: Some("Stored answer".into()),
+					error: None,
+					end: None,
+					end_state: None,
+					total_cost: None,
+					aixc_idx_seq: 0,
+				});
+				res_tx.send(ModelRpcReply::RunLatestForBench(Ok(run)));
+			}
+		});
+
+		// -- Exec
+		let wait = Duration::from_secs(1);
+		let latest = tokio::time::timeout(wait, run_latest_for_bench(&owner, bench_id))
+			.await??
+			.ok_or("missing latest run for owner")?;
+		let mut msg = RouterMsg::new(RouterMsgData::ModelRpcReq(ModelRpcReq::RunLatestForBench { bench_id }));
+		msg.space_id = owner_space;
+		let (res_tx, res_rx) = new_once("test_latest_run_assigned_space");
+		other.register_pending(msg.msg_id, res_tx)?;
+		other.send(msg).await?;
+		let reply = tokio::time::timeout(wait, res_rx.recv()).await??;
+
+		// -- Check
+		assert_eq!(latest.id, run_id);
+		assert_eq!(latest.bench_id, bench_id);
+		assert_eq!(latest.answer.as_deref(), Some("Stored answer"));
+		assert!(matches!(reply, ModelRpcReply::RunLatestForBench(Ok(None))));
 		Ok(())
 	}
 

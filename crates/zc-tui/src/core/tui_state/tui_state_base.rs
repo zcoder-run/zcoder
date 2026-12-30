@@ -3,6 +3,7 @@ use crate::core::types::{ScrollIden, ScrollZones};
 use crate::view::tblock::AiWorkInfo;
 use ratatui::layout::Rect;
 use zc_common::clipboard::Clipboard;
+use zc_core::model::Id;
 use super::PrompterState;
 
 pub struct TuiState {
@@ -10,6 +11,10 @@ pub struct TuiState {
 	clipboard: Clipboard,
 	waiting: bool,
 	status: String,
+	default_bench_id: Option<Id>,
+	latest_run_id: Option<Id>,
+	latest_run_ended: bool,
+	submitted_run_id: Option<Id>,
 	last_prompt: Option<String>,
 	last_answer: Option<String>,
 	last_error: Option<String>,
@@ -34,6 +39,10 @@ impl TuiState {
 			clipboard: Clipboard::default(),
 			waiting: false,
 			status: "Idle".to_string(),
+			default_bench_id: None,
+			latest_run_id: None,
+			latest_run_ended: false,
+			submitted_run_id: None,
 			last_prompt: None,
 			last_answer: None,
 			last_error: None,
@@ -69,6 +78,35 @@ impl TuiState {
 
 	pub fn set_waiting(&mut self, waiting: bool) {
 		self.waiting = waiting;
+	}
+
+	pub fn default_bench_id(&self) -> Option<Id> {
+		self.default_bench_id
+	}
+
+	pub fn set_default_bench_id(&mut self, bench_id: Id) {
+		self.default_bench_id = Some(bench_id);
+	}
+
+	pub fn latest_run_id(&self) -> Option<Id> {
+		self.latest_run_id
+	}
+
+	pub fn latest_run_ended(&self) -> bool {
+		self.latest_run_ended
+	}
+
+	pub fn set_latest_run(&mut self, run_id: Option<Id>, ended: bool) {
+		self.latest_run_id = run_id;
+		self.latest_run_ended = ended;
+	}
+
+	pub fn submitted_run_id(&self) -> Option<Id> {
+		self.submitted_run_id
+	}
+
+	pub fn set_submitted_run_id(&mut self, run_id: Option<Id>) {
+		self.submitted_run_id = run_id;
 	}
 
 	pub fn status(&self) -> &str {

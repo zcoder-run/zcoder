@@ -1,5 +1,6 @@
 // region:    --- Modules
 
+mod bench_state;
 mod root_view;
 mod space_catalog_state;
 mod space_view;

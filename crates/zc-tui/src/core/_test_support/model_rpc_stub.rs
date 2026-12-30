@@ -1,7 +1,8 @@
 // region:    --- Modules
 
-use zc_base::model::{AirBmc, RunBmc, get_model_manager};
+use zc_base::model::{AirBmc, BenchBmc, ModelManager, RunBmc, get_model_manager};
 use zc_common::event_base::new_mpsc_bounded;
+use zc_core::model::Id;
 use zc_router::{
 	ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, RouterClient, new_model_rpc_cmd_channel, run_router,
 };
@@ -19,6 +20,18 @@ type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 /// This mirrors what `zc-base` does in production and keeps the tests runnable
 /// without a base process.
 pub fn start_router_with_stub() -> Result<RouterClient> {
+	start_router(None)
+}
+
+pub fn start_router_with_scoped_stub(space_id: Id) -> Result<RouterClient> {
+	start_router(Some(space_id))
+}
+
+// endregion: --- Test Router Support
+
+// region:    --- Support
+
+fn start_router(attached_space_id: Option<Id>) -> Result<RouterClient> {
 	let (router_msg_tx, router_msg_rx) = new_mpsc_bounded("test_router_msg", 10)?;
 	let (reply_tx, reply_rx) = new_mpsc_bounded("test_router_reply", 10)?;
 	let (exec_cmd_tx, _exec_cmd_rx) = new_mpsc_bounded("test_exec_cmd", 10)?;
@@ -26,7 +39,7 @@ pub fn start_router_with_stub() -> Result<RouterClient> {
 	let (_exec_event_tx, exec_event_rx) = new_mpsc_bounded("test_exec_event", 10)?;
 
 	let (model_rpc_cmd_tx, model_rpc_cmd_rx) = new_model_rpc_cmd_channel();
-	tokio::spawn(run_model_rpc_stub(model_rpc_cmd_rx));
+	tokio::spawn(run_model_rpc_stub(model_rpc_cmd_rx, attached_space_id));
 	tokio::spawn(run_router(router_msg_rx, exec_cmd_tx, model_rpc_cmd_tx, reply_tx));
 
 	Ok(RouterClient::in_proc(
@@ -37,11 +50,7 @@ pub fn start_router_with_stub() -> Result<RouterClient> {
 	))
 }
 
-// endregion: --- Test Router Support
-
-// region:    --- Support
-
-async fn run_model_rpc_stub(mut model_rpc_cmd_rx: ModelRpcCmdRx) {
+async fn run_model_rpc_stub(mut model_rpc_cmd_rx: ModelRpcCmdRx, attached_space_id: Option<Id>) {
 	while let Ok(cmd) = model_rpc_cmd_rx.recv().await {
 		match cmd {
 			ModelRpcCmd::RunGet { id, res_tx } => {
@@ -84,8 +93,34 @@ async fn run_model_rpc_stub(mut model_rpc_cmd_rx: ModelRpcCmdRx) {
 					"workspace catalog is not supported by the TUI test stub",
 				))));
 			}
+			ModelRpcCmd::BenchGetDefault { space_id, res_tx } => {
+				let reply = match workspace_model(attached_space_id.or(space_id)) {
+					Ok((mm, space_id)) => BenchBmc::get_default(mm, space_id).await.map_err(map_model_err),
+					Err(err) => Err(err),
+				};
+				res_tx.send(ModelRpcReply::BenchGetDefault(reply));
+			}
+			ModelRpcCmd::BenchListActive { space_id, res_tx } => {
+				let reply = match workspace_model(attached_space_id.or(space_id)) {
+					Ok((mm, space_id)) => BenchBmc::list_active(mm, space_id).await.map_err(map_model_err),
+					Err(err) => Err(err),
+				};
+				res_tx.send(ModelRpcReply::BenchListActive(reply));
+			}
+			ModelRpcCmd::RunLatestForBench { space_id, bench_id, res_tx } => {
+				let reply = match workspace_model(attached_space_id.or(space_id)) {
+					Ok((mm, space_id)) => RunBmc::latest_for_bench(mm, space_id, bench_id).await.map_err(map_model_err),
+					Err(err) => Err(err),
+				};
+				res_tx.send(ModelRpcReply::RunLatestForBench(reply));
+			}
 		}
 	}
+}
+
+fn workspace_model(space_id: Option<Id>) -> core::result::Result<(&'static ModelManager, Id), ModelRpcError> {
+	let space_id = space_id.ok_or_else(|| ModelRpcError::custom("bench reads require an attached workspace"))?;
+	Ok((get_model_manager().map_err(map_model_err)?, space_id))
 }
 
 fn map_model_err(err: impl std::fmt::Display) -> ModelRpcError {

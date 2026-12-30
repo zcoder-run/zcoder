@@ -139,7 +139,7 @@ mod tests {
 	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 	use super::*;
-	use crate::model::{RunForCreate, get_model_manager};
+	use crate::model::{RunForCreate, get_model_manager, run_create_fixture};
 	use genai::ModelIden;
 	use genai::adapter::AdapterKind;
 	use genai::chat::{ChatMessage, ChatResponse, CompletionTokensDetails, MessageContent, PromptTokensDetails, Usage};
@@ -247,9 +247,9 @@ mod tests {
 		// -- Setup & Fixtures
 		let mm = get_model_manager()?;
 		let run_c = RunForCreate {
-			space_id: None,
 			prompt: Some("full lifecycle test".to_string()),
 			answer: None,
+			..run_create_fixture(mm).await?
 		};
 		let run_id = RunBmc::create(mm, run_c).await?;
 

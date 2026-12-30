@@ -1,7 +1,7 @@
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 use super::*;
-use crate::model::{RunBmc, RunForCreate};
+use crate::model::{RunBmc, RunForCreate, run_create_fixture};
 use tokio::sync::broadcast::error::TryRecvError;
 
 #[tokio::test]
@@ -9,11 +9,13 @@ async fn test_model_air_bmc_create_reuses_payloads_and_hydrates_reads() -> Resul
 	// -- Setup & Fixtures
 	let mm = ModelManager::new()?;
 	let text = " \n{\"text\":\"café\"}\t";
+	let fixture = run_create_fixture(&mm).await?;
+	let space_id = fixture.space_id;
 	let run_id = RunBmc::create(
 		&mm,
 		RunForCreate {
 			prompt: Some(text.into()),
-			..Default::default()
+			..fixture
 		},
 	)
 	.await?;
@@ -67,24 +69,15 @@ async fn test_model_air_bmc_create_reuses_payloads_and_hydrates_reads() -> Resul
 	}
 	assert_eq!(
 		take_events(&mut events, &[id, prompt_id, usage_id, error_id])?,
-		[
-			(
-				EntityType::Ucontent,
-				EntityAction::Created,
-				prompt_id,
-				RelIds::default()
-			),
-			(EntityType::Ucontent, EntityAction::Created, usage_id, RelIds::default()),
-			(
-				EntityType::Aixc,
-				EntityAction::Created,
-				id,
-				RelIds {
-					run_id: Some(run_id),
-					space_id: None
-				}
-			),
-		]
+		[(
+			EntityType::Aixc,
+			EntityAction::Created,
+			id,
+			RelIds {
+				run_id: Some(run_id),
+				space_id: Some(space_id),
+			},
+		)]
 	);
 	Ok(())
 }
@@ -93,14 +86,15 @@ async fn test_model_air_bmc_create_reuses_payloads_and_hydrates_reads() -> Resul
 async fn test_model_air_bmc_update_preserves_omissions_and_skips_noops() -> Result<()> {
 	// -- Setup & Fixtures
 	let mm = ModelManager::new()?;
-	let run_id = RunBmc::create(&mm, RunForCreate::default()).await?;
+	let fixture = run_create_fixture(&mm).await?;
+	let space_id = fixture.space_id;
+	let run_id = RunBmc::create(&mm, fixture).await?;
 	let mut input = air_for_create(run_id);
 	input.prompt_json = Some("original prompt".into());
 	let id = AirBmc::create(&mm, input).await?;
 	let original = AirBmc::get(&mm, id).await?;
 	mm.db().exec("UPDATE aixc SET mtime = 0 WHERE id = ?1", [id]).await?;
 	let mut events = get_model_bus().subscribe();
-	let space_id = Id::default();
 
 	// -- Exec
 	let empty = AirBmc::update(&mm, id, AirForUpdate::default()).await?;
@@ -149,23 +143,15 @@ async fn test_model_air_bmc_update_preserves_omissions_and_skips_noops() -> Resu
 	);
 	assert_eq!(
 		take_events(&mut events, &[id, answer_id])?,
-		[
-			(
-				EntityType::Ucontent,
-				EntityAction::Created,
-				answer_id,
-				RelIds::default()
-			),
-			(
-				EntityType::Aixc,
-				EntityAction::Updated,
-				id,
-				RelIds {
-					run_id: Some(run_id),
-					space_id: Some(space_id)
-				}
-			),
-		]
+		[(
+			EntityType::Aixc,
+			EntityAction::Updated,
+			id,
+			RelIds {
+				run_id: Some(run_id),
+				space_id: Some(space_id),
+			},
+		)]
 	);
 	Ok(())
 }
@@ -174,7 +160,7 @@ async fn test_model_air_bmc_update_preserves_omissions_and_skips_noops() -> Resu
 async fn test_model_air_bmc_create_and_update_roll_back_rejected_writes() -> Result<()> {
 	// -- Setup & Fixtures
 	let mm = ModelManager::new()?;
-	let run_id = RunBmc::create(&mm, RunForCreate::default()).await?;
+	let run_id = RunBmc::create(&mm, run_create_fixture(&mm).await?).await?;
 	let id = AirBmc::create(&mm, air_for_create(run_id)).await?;
 	for (name, operation) in [("reject_aixc_insert", "INSERT"), ("reject_aixc_update", "UPDATE")] {
 		let sql = format!(
@@ -216,7 +202,50 @@ async fn test_model_air_bmc_create_and_update_roll_back_rejected_writes() -> Res
 	Ok(())
 }
 
+#[tokio::test]
+async fn test_model_air_bmc_run_and_air_writes_touch_bench_without_editing_it() -> Result<()> {
+	// -- Setup & Fixtures
+	use crate::model::RunForUpdate;
+
+	let mm = ModelManager::new()?;
+	let fixture = run_create_fixture(&mm).await?;
+	let bench_id = fixture.bench_id;
+	let db = mm.db();
+	db.exec("UPDATE bench SET mtime = 0, ltime = 0 WHERE id = ?1", [bench_id]).await?;
+
+	// -- Exec & Check
+	let run_id = RunBmc::create(&mm, fixture).await?;
+	assert_bench_activity(&mm, bench_id, true).await?;
+
+	db.exec("UPDATE bench SET ltime = 0 WHERE id = ?1", [bench_id]).await?;
+	RunBmc::update(&mm, run_id, RunForUpdate { answer: Some("done".into()), ..Default::default() }).await?;
+	assert_bench_activity(&mm, bench_id, true).await?;
+
+	db.exec("UPDATE bench SET ltime = 0 WHERE id = ?1", [bench_id]).await?;
+	let air_id = AirBmc::create(&mm, air_for_create(run_id)).await?;
+	assert_bench_activity(&mm, bench_id, true).await?;
+
+	db.exec("UPDATE bench SET ltime = 0 WHERE id = ?1", [bench_id]).await?;
+	assert_eq!(AirBmc::update(&mm, air_id, AirForUpdate::default()).await?, 0);
+	assert_bench_activity(&mm, bench_id, false).await?;
+	AirBmc::update(&mm, air_id, AirForUpdate { label: Some("updated".into()), ..Default::default() }).await?;
+	assert_bench_activity(&mm, bench_id, true).await?;
+	Ok(())
+}
+
 // region:    --- Test Support
+
+async fn assert_bench_activity(mm: &ModelManager, bench_id: Id, touched: bool) -> Result<()> {
+	let mtime: i64 = mm.db().exec_returning_as("SELECT mtime FROM bench WHERE id = ?1", [bench_id]).await?;
+	let ltime: i64 = mm.db().exec_returning_as("SELECT ltime FROM bench WHERE id = ?1", [bench_id]).await?;
+	assert_eq!(mtime, 0);
+	if touched {
+		assert!(ltime > 0);
+	} else {
+		assert_eq!(ltime, 0);
+	}
+	Ok(())
+}
 
 type EventDetails = (EntityType, EntityAction, Id, RelIds);
 

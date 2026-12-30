@@ -13,7 +13,7 @@ impl SpaceResolver for BaseSpaceResolver {
 			// -- Materialize the workspace `.zcoder/` assets on connect, so a missing
 			//    `.zcoder/config.toml` is seeded from the bundled `space/config.toml`.
 			if let Err(err) = zc_asset::update_space_dir(&info.space_dir) {
-				tracing::warn!("->> failed to sync workspace assets for {}: {err}", info.space_dir);
+				tracing::warn!("failed to sync workspace assets for {}: {err}", info.space_dir);
 			}
 
 			let id = SpaceBmc::get_or_create_by_dir(mm, &info.space_dir, info.label.clone())

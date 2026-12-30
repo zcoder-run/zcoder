@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 pub struct Run {
 	// -- Keys
 	pub id: Id,
-	pub space_id: Option<Id>,
+	pub space_id: Id,
+	pub bench_id: Id,
 
 	// -- Timestamps
 	pub ctime: EpochUs,
@@ -28,16 +29,16 @@ pub struct Run {
 	pub aixc_idx_seq: i64,
 }
 
-#[derive(Debug, Default, Clone, Fields, SqliteFromRow, Serialize, Deserialize)]
+#[derive(Debug, Clone, Fields, SqliteFromRow, Serialize, Deserialize)]
 pub struct RunForCreate {
-	pub space_id: Option<Id>,
+	pub space_id: Id,
+	pub bench_id: Id,
 	pub prompt: Option<String>,
 	pub answer: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Fields, SqliteFromRow, Serialize, Deserialize)]
 pub struct RunForUpdate {
-	pub space_id: Option<Id>,
 	pub prompt: Option<String>,
 	pub answer: Option<String>,
 	pub error: Option<String>,

@@ -6,7 +6,7 @@ use zc_core::model::Id;
 
 /// Version of the role-aware socket handshake. The original workspace attach
 /// has no version field and remains a separate wire variant.
-pub const ROUTER_ROLE_VERSION: u16 = 1;
+pub const ROUTER_ROLE_VERSION: u16 = 3;
 
 const MAX_APP_OPEN_WAIT: Duration = Duration::from_secs(30);
 

@@ -1,7 +1,7 @@
 #[cfg(feature = "client")]
 use crate::app_control::{AppActivateReq, AppOpenReq, AppOpenResult, ClientRole, ROUTER_ROLE_VERSION};
 #[cfg(feature = "client")]
-use crate::client_info::{ClientInfo, ClientKind};
+use crate::client_info::ClientInfo;
 #[cfg(feature = "client")]
 use crate::error::Error;
 use crate::error::Result;
@@ -125,17 +125,11 @@ impl RouterClient {
 		let mut writer = WireWriter::<_, RouterMsg>::new(writer);
 
 		// -- Inline attach handshake before the reader task starts.
-		let legacy = role == ClientRole::Workspace && client_info.kind == ClientKind::Tui;
-		let attach_data = if legacy {
-			RouterMsgData::Attach(client_info)
-		} else {
-			RouterMsgData::AttachRole {
-				version: ROUTER_ROLE_VERSION,
-				role,
-				info: client_info,
-			}
-		};
-		let attach_msg = RouterMsg::new(attach_data);
+		let attach_msg = RouterMsg::new(RouterMsgData::AttachRole {
+			version: ROUTER_ROLE_VERSION,
+			role,
+			info: client_info,
+		});
 		let attach_msg_id = attach_msg.msg_id;
 		let exchange = async {
 			writer.write_frame(&attach_msg).await?;
@@ -143,16 +137,12 @@ impl RouterClient {
 		};
 		let reply = match tokio::time::timeout(Duration::from_secs(5), exchange).await {
 			Ok(Ok(Some(reply))) => reply,
-			Ok(Err(err)) if legacy => return Err(err),
-			Ok(Ok(None)) if legacy => return Err("connection closed during attach".into()),
-			_ if legacy => return Err("workspace attach timed out".into()),
 			_ => return Err("role-aware attach failed; check that the client and zc base versions match".into()),
 		};
 
 		let space_id = match reply.data {
 			RouterMsgData::AttachOk(id) if reply.msg_id == attach_msg_id => id,
 			RouterMsgData::AttachErr(err) if reply.msg_id == attach_msg_id => return Err(Error::custom(err)),
-			_ if legacy => return Err(Error::custom("unexpected response during attach")),
 			_ => {
 				return Err(
 					"unexpected role-aware attach reply; check that the client and zc base versions match".into(),

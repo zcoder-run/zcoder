@@ -1,7 +1,7 @@
 use super::super::app::SpaceIo;
 use super::space_catalog_state::SpaceCatalogState;
 use super::space_view::SpaceView;
-use super::title_view::{SpaceSelected, TitleView};
+use super::title_view::{SpaceSelected, TitleView, short_space_name};
 use gpui::{
 	AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Task, Window,
 	div,
@@ -9,14 +9,13 @@ use gpui::{
 use gpui_component::ActiveTheme as _;
 use std::time::Duration;
 use zc_core::model::Id;
-use zc_router::{AppActivateReq, AppDeadline, ClientInfo, RouterClient};
+use zc_router::{AppActivateReq, AppDeadline, RouterClient};
 
 pub struct RootView {
 	io: SpaceIo,
 	space_dir: String,
 	space_id: Option<Id>,
 	client: Option<RouterClient>,
-	error: Option<SharedString>,
 	attach_task: Option<Task<()>>,
 
 	// -- Subviews
@@ -32,12 +31,14 @@ impl RootView {
 		catalog: Entity<SpaceCatalogState>,
 		space_dir: String,
 		client: RouterClient,
+		win: &mut Window,
 		cx: &mut Context<Self>,
 	) -> Self {
-		let space_name = space_name(&space_dir);
+		let space_name = short_space_name(&space_dir).into();
 		// -- Subviews
-		let title = cx.new(|_| TitleView::new(space_name.clone(), catalog));
-		let space = cx.new(|_| SpaceView::new(space_name));
+		let title = cx.new(|_| TitleView::new(space_name, catalog));
+		let space = cx.new(|cx| SpaceView::new(title.clone(), io.runtime.clone(), win, cx));
+		space.update(cx, |view, cx| view.connect(client.clone(), cx));
 		let title_subscription = cx.subscribe(&title, |this, _, event: &SpaceSelected, cx| {
 			this.select_space(event.id, event.dir.clone(), None, cx);
 		});
@@ -48,7 +49,6 @@ impl RootView {
 			space_dir,
 			space_id,
 			client: Some(client),
-			error: None,
 			attach_task: None,
 			title,
 			space,
@@ -69,8 +69,7 @@ impl RootView {
 		}
 		if self.client.is_some() && self.space_id == Some(id) {
 			self.attach_task = None;
-			self.error = None;
-			cx.notify();
+			self.set_attachment_error(None, cx);
 			return;
 		}
 		self.attach(dir, Some(id), deadline, cx);
@@ -79,9 +78,8 @@ impl RootView {
 	pub(in crate::gui) fn disconnect(&mut self, cx: &mut Context<Self>) {
 		self.attach_task = None;
 		self.client = None;
-		self.error = None;
+		self.set_attachment_error(None, cx);
 		self.space.update(cx, |view, cx| view.set_connected(false, cx));
-		cx.notify();
 	}
 
 	pub(in crate::gui) fn restore_space(&mut self, cx: &mut Context<Self>) {
@@ -90,7 +88,7 @@ impl RootView {
 
 	fn attach(&mut self, dir: String, expected_id: Option<Id>, deadline: Option<AppDeadline>, cx: &mut Context<Self>) {
 		let io = self.io.clone();
-		self.error = None;
+		self.set_attachment_error(None, cx);
 		self.attach_task = Some(cx.spawn(async move |view, cx| {
 			let mut delay = Duration::from_millis(100);
 			loop {
@@ -120,9 +118,8 @@ impl RootView {
 				if view.update(cx, |view, cx| {
 					match result {
 						Ok(client) => view.install_space(&dir, client, cx),
-						Err(err) => view.error = Some(format!("Could not attach {dir}: {err}").into()),
+						Err(err) => view.set_attachment_error(Some(format!("Could not attach {dir}: {err}").into()), cx),
 					}
-					cx.notify();
 				}).is_err() || !retry {
 					return;
 				}
@@ -132,22 +129,22 @@ impl RootView {
 				delay = (delay * 2).min(Duration::from_secs(2));
 			}
 		}));
-		cx.notify();
 	}
 
 	fn install_space(&mut self, dir: &str, client: RouterClient, cx: &mut Context<Self>) {
 		let space_id = client.space_id();
 		if self.space_id != space_id {
-			let name = space_name(dir);
-			self.title.update(cx, |view, cx| view.set_space_name(name.clone(), cx));
-			self.space = cx.new(|_| SpaceView::new(name));
+			self.title.update(cx, |view, cx| view.set_space_name(short_space_name(dir).into(), cx));
 		}
 		self.space_dir = dir.to_owned();
 		self.space_id = space_id;
+		self.space.update(cx, |view, cx| view.connect(client.clone(), cx));
 		release_unused_receivers(&client);
 		self.client = Some(client);
-		self.error = None;
-		self.space.update(cx, |view, cx| view.set_connected(true, cx));
+	}
+
+	fn set_attachment_error(&self, error: Option<SharedString>, cx: &mut Context<Self>) {
+		self.space.update(cx, |view, cx| view.set_attachment_error(error, cx));
 	}
 }
 
@@ -164,17 +161,11 @@ impl Render for RootView {
 			.bg(theme.background)
 			.text_color(theme.foreground)
 			// -- Content
-			.child(self.title.clone())
 			.child(self.space.clone())
-			.children(self.error.clone())
 	}
 }
 
 // region:    --- Support
-
-fn space_name(dir: &str) -> SharedString {
-	ClientInfo::from_space_dir(dir).label.unwrap_or_else(|| dir.to_owned()).into()
-}
 
 fn release_unused_receivers(client: &RouterClient) {
 	// This shell displays attachment status only. Dropping the unused receivers

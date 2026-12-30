@@ -1,6 +1,6 @@
 use super::debouncer::debounce_events;
 use super::event::{PingTimerTx, TuiRx, TuiTx};
-use super::tui_event_handlers::handle_tui_event;
+use super::tui_event_handlers::{handle_tui_event, refresh_default_result};
 use crate::core::TuiState;
 use crate::{Result, view};
 use ratatui::DefaultTerminal;
@@ -16,6 +16,7 @@ pub async fn run_ui_loop(
 	initial_prompt: Option<String>,
 ) -> Result<()> {
 	let mut state = TuiState::new(initial_prompt);
+	refresh_default_result(&mut state, &client).await;
 
 	loop {
 		terminal.draw(|f| view::render(f, &mut state))?;
