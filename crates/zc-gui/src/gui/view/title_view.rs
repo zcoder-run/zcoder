@@ -71,6 +71,7 @@ impl Render for TitleView {
 /// Sub Divs
 impl TitleView {
 	fn div_titlebar(&self, cx: &Context<Self>) -> impl IntoElement {
+		let hover_background = cx.global::<ThemeColors>().base.bkg_hover;
 		let chevron = AppIcon::chevron_down()
 			.size(px(12.))
 			.flex_none()
@@ -118,7 +119,7 @@ impl TitleView {
 					)
 					.child(chevron)
 					// -- Behavior
-					.hover(|style| style.bg(cx.theme().border))
+					.hover(move |style| style.bg(hover_background))
 					.on_mouse_down(MouseButton::Left, |_, _, app| app.stop_propagation())
 					.on_click(cx.listener(|this, _, _, cx| {
 						this.menu_open = !this.menu_open;
@@ -136,7 +137,7 @@ impl TitleView {
 			ThemeMode::Dark => AppIcon::theme_dark(),
 			ThemeMode::Light => AppIcon::theme_light(),
 		};
-		let hover_background = theme.border;
+		let hover_background = cx.global::<ThemeColors>().base.bkg_hover;
 
 		div()
 			// -- Identity
@@ -162,6 +163,7 @@ impl TitleView {
 	}
 
 	fn div_space_menu(&self, cx: &Context<Self>) -> impl IntoElement {
+		let colors = &cx.global::<ThemeColors>().base;
 		let catalog = self.catalog.read(cx);
 		let status = match catalog.status() {
 			SpaceCatalogStatus::Loading => Some("Loading spaces…".into()),
@@ -179,11 +181,14 @@ impl TitleView {
 			.w_full()
 			.max_h(px(220.))
 			.overflow_y_scroll()
+			.flex()
+			.flex_col()
+			.gap_1()
 			.p_1()
 			// -- Style
-			.bg(cx.theme().background)
+			.bg(colors.bkg_popup)
 			.border_1()
-			.border_color(cx.theme().border)
+			.border_color(colors.bdr_popup)
 			.rounded_md()
 			// -- Content
 			.children(status)
@@ -218,20 +223,25 @@ impl TitleView {
 			.unwrap_or(&dir)
 			.to_owned();
 		let display_path = format_space_path(&dir, home);
-		let hover_color = cx.theme().border;
-		let muted = cx.global::<ThemeColors>().base.txt_muted;
+		let colors = &cx.global::<ThemeColors>().base;
+		let hover_background = colors.bkg_hover;
+		let row_background = if entry.is_open {
+			colors.bkg_surface_emphasized
+		} else {
+			colors.bkg_popup
+		};
 
 		div()
 			// -- Identity
 			.id(SharedString::from(dir.clone()))
 			// -- Layout
+			.flex_none()
 			.flex()
 			.items_center()
-			.justify_between()
-			.gap_2()
 			.px_2()
-			.py_1()
+			.py_2()
 			// -- Style
+			.bg(row_background)
 			.cursor_pointer()
 			.rounded_md()
 			// -- Content
@@ -243,7 +253,7 @@ impl TitleView {
 					.flex()
 					.flex_col()
 					// -- Style
-					.text_color(cx.theme().foreground)
+					.text_color(colors.txt_content)
 					// -- Content
 					.child(
 						div()
@@ -257,25 +267,13 @@ impl TitleView {
 							// -- Style
 							.truncate()
 							.text_sm()
-							.text_color(muted)
+							.text_color(colors.txt_muted)
 							// -- Content
 							.child(display_path),
 					),
 			)
-			.children(entry.is_open.then(|| {
-				div()
-					// -- Layout
-					.flex_none()
-					.px_1()
-					// -- Style
-					.border_1()
-					.border_color(hover_color)
-					.rounded_md()
-					// -- Content
-					.child("Open")
-			}))
 			// -- Behavior
-			.hover(move |style| style.bg(hover_color))
+			.hover(move |style| style.bg(hover_background))
 			.on_click(cx.listener(move |this, _, _, cx| {
 				this.menu_open = false;
 				cx.emit(SpaceSelected { id, dir: dir.clone() });

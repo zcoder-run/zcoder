@@ -1,4 +1,5 @@
 use super::ColorScheme;
+use crate::gui::support::color::oklch;
 use gpui::Hsla;
 
 #[allow(dead_code)]
@@ -15,6 +16,8 @@ pub(in crate::gui) struct BaseColors {
 	pub bkg_content: Hsla,
 	pub bkg_surface_raised: Hsla,
 	pub bkg_surface_emphasized: Hsla,
+	pub bkg_popup: Hsla,
+	pub bdr_popup: Hsla,
 
 	// -- Shared text hierarchy
 	pub txt_content: Hsla,
@@ -52,6 +55,8 @@ impl BaseColors {
 			bkg_content: s.dl(s.slate.s850(), s.slate.s150()),
 			bkg_surface_raised: s.dl(s.slate.s800(), s.slate.s200()),
 			bkg_surface_emphasized: s.dl(s.slate.s700(), s.slate.s300()),
+			bkg_popup: s.dl(s.slate.s800(), s.slate.s150()),
+			bdr_popup: s.dl(s.slate.s700(), s.slate.s300()),
 
 			txt_content: s.dl(s.slate.s200(), s.slate.s800()),
 			txt_emphasis: s.dl(s.slate.s200(), s.slate.s800()),
@@ -61,7 +66,7 @@ impl BaseColors {
 			bkg_input: s.dl(s.slate.s900(), s.slate.s050()),
 			bdr_input: s.dl(s.slate.s700(), s.slate.s500()),
 			txt_placeholder: s.dl(s.slate.s400(), s.slate.s700()),
-			bkg_hover: s.dl(s.slate.s800(), s.slate.s200()),
+			bkg_hover: s.dl(oklch(0.40, 0.075, 255.), oklch(0.90, 0.045, 255.)),
 			bkg_selected: s.dl(s.prime.s700(), s.prime.s300()),
 			bkg_selected_hover: s.dl(s.prime.s600(), s.prime.s400()),
 			txt_selected: s.dl(s.prime.s200(), s.prime.s900()),
