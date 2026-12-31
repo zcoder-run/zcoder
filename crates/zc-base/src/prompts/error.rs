@@ -10,6 +10,12 @@ pub enum Error {
 
 	// -- External
 	Aiprog(String),
+
+	#[from]
+	Asset(zc_asset::Error),
+
+	#[from]
+	Common(zc_common::Error),
 }
 
 // region:    --- Froms
