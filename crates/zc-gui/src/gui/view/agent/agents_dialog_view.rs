@@ -3,8 +3,7 @@ use super::agents_state::{AgentsState, Operation};
 use crate::gui::comp::Bico;
 use crate::gui::fmc::AgentFmc;
 use gpui::{
-	AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
-	Styled, Window, div, rems,
+	AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, Styled, Window, div, rems,
 };
 use gpui_component::Disableable;
 use gpui_component::button::{Button, ButtonVariants};
@@ -79,7 +78,9 @@ impl AgentsDialogView {
 		let status = match operation {
 			Some(Operation::List) => Some("Loading agents..."),
 			Some(Operation::Load) => Some("Loading template..."),
-			_ if state.error().is_none() && state.agents().is_empty() => Some("No agents are visible in this workspace."),
+			_ if state.error().is_none() && state.agents().is_empty() => {
+				Some("No agents are visible in this workspace.")
+			}
 			_ => None,
 		};
 		let retry = state.error().is_some() && !state.has_template();
