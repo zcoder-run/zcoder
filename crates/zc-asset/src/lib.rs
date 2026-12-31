@@ -163,40 +163,8 @@ mod tests {
 		let paths = list_asset_paths("")?;
 
 		// -- Check
-		assert!(paths.contains(&"maestro/entry.tmpl".to_string()));
 		assert!(paths.contains(&"space/config.toml".to_string()));
 		assert!(paths.contains(&"base/config-default.toml".to_string()));
-		Ok(())
-	}
-
-	#[test]
-	fn test_asset_list_with_prefix() -> Result<()> {
-		// -- Exec
-		let paths = list_asset_paths("maestro")?;
-
-		// -- Check
-		assert_eq!(paths, vec!["maestro/entry.tmpl".to_string()]);
-		Ok(())
-	}
-
-	#[test]
-	fn test_asset_extract_str() -> Result<()> {
-		// -- Exec
-		let content = extract_asset_str("maestro/entry.tmpl")?;
-
-		// -- Check
-		assert!(content.contains("# Maestro Agent"));
-		Ok(())
-	}
-
-	#[test]
-	fn test_asset_extract_zfile() -> Result<()> {
-		// -- Exec
-		let zfile = extract_zfile("maestro/entry.tmpl")?;
-
-		// -- Check
-		assert_eq!(zfile.path, "maestro/entry.tmpl");
-		assert!(zfile.as_str()?.contains("You are Maestro"));
 		Ok(())
 	}
 
@@ -224,7 +192,6 @@ mod tests {
 		let config_path = temp_dir.join(".zcoder").join("config.toml");
 		assert!(config_path.exists());
 		let content = std::fs::read_to_string(&config_path)?;
-		assert!(content.contains("[maestro]"));
 		assert!(content.contains("[model_sizes]"));
 
 		// Test non-overwrite behavior
@@ -255,14 +222,13 @@ mod tests {
 		assert!(user_path.exists());
 
 		let default_content = std::fs::read_to_string(&default_path)?;
-		assert!(default_content.contains("[maestro]"));
 		assert!(default_content.contains("DO NOT EDIT"));
 
 		// config-default.toml is always refreshed from the embedded asset
 		std::fs::write(&default_path, "stale default")?;
 		update_zbase_assets(&zbase_dir)?;
 		let default_after = std::fs::read_to_string(&default_path)?;
-		assert!(default_after.contains("[maestro]"));
+		assert!(default_after.contains("DO NOT EDIT"));
 
 		// config-user.toml is created only when missing
 		let custom_user = "# custom user\n[maestro]\nmodel = 'custom'";
