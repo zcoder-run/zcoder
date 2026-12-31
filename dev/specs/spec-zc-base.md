@@ -98,7 +98,7 @@ pub use space_resolver::BaseWksResolver;
 
 - `exec/` owns `Executor`, `ExecutorConfig`, the provider call helper `exec_air_chat`, the `prep_air_*` helpers, and the exec error.
 
-- `Executor::new(config)` creates the command and event channels, syncs the workspace assets with `update_space_dir` and the base assets with `update_zbase_assets`, builds the config manager with `ConfigManager::from_zbase_dir`, builds the AIPROG registry and script engine, composes the system prompt, and builds the base `ChatRequest`.
+- `Executor::new(config)` creates the command and event channels, syncs the base assets with `update_zbase_assets`, builds the config manager with `ConfigManager::from_zbase_dir`, builds the AIPROG registry and script engine, and prepares the system prompt data.
 
 - `Executor::start()` consumes `ExecCmd` values until the command channel closes.
 
@@ -110,9 +110,9 @@ pub use space_resolver::BaseWksResolver;
 
 - `prompts/` owns the system prompt composition.
 
-- `maestro_entry_system(script_engine)` generates the system prompt.
+- `maestro_entry_system(template, data)` renders the stored Maestro template for each run. Agent lookup prefers the exact name in the run's workspace, then tries the global scope if the workspace row is missing or its template is absent or blank.
 
-- The prompt combines the UDIFFX file-change instructions with the generated AIPROG Lua API documentation.
+- The render data contains the UDIFFX file-change instructions and generated AIPROG Lua API documentation.
 
 - The generated system prompt is cached for inspection.
 
@@ -128,7 +128,7 @@ The `RunPrompt` path spans the TUI, the router, the executor, and the model laye
 
 4. The model is resolved from the explicit model, or from `[maestro] model` through `get_model`, and the base directory is resolved from the workspace's canonical directory `space.dir` via `space_id`.
 
-5. The user prompt is appended to the base chat request, and `exec_air_chat` performs the provider call while recording an `Air` row with timing, tokens, and cost.
+5. Maestro's stored template is resolved and rendered as the system prompt. A lookup error or lack of a usable template fails the run before any provider call. Otherwise, the user prompt is appended to the chat request, and `exec_air_chat` performs the provider call while recording an `Air` row with timing, tokens, and cost.
 
 6. Raw request and response payloads are cached to `.zcoder` cache files for inspection.
 

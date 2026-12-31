@@ -53,6 +53,11 @@ impl ModelManager {
 		let db = Db::new()?;
 		Ok(Self { db })
 	}
+
+	#[cfg(test)]
+	pub(crate) fn new_for_test() -> Result<Self> {
+		Self::new()
+	}
 }
 
 /// Getters

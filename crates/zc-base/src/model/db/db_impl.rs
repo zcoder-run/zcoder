@@ -50,7 +50,7 @@ impl Db {
 			.map_err(crate::model::Error::custom_from_err)?
 	}
 
-	fn exec_in_tx_sync<R, F>(&self, f: F) -> Result<R>
+	pub(in crate::model) fn exec_in_tx_sync<R, F>(&self, f: F) -> Result<R>
 	where
 		F: FnOnce(&DbTx) -> Result<R>,
 	{
@@ -121,6 +121,20 @@ impl Db {
 	{
 		let conn_g = self.con.lock()?;
 		_fetch_first::<P, T>(&conn_g, sql, params)
+	}
+
+	pub(in crate::model) async fn fetch_first_in_blocking<P, T>(&self, sql: &'static str, params: P) -> Result<Option<T>>
+	where
+		P: Params + Send + 'static,
+		T: SqliteFromRow + Send + 'static,
+	{
+		let db = self.clone();
+		tokio::task::spawn_blocking(move || {
+			let conn_g = db.con.lock()?;
+			_fetch_first::<P, T>(&conn_g, sql, params)
+		})
+		.await
+		.map_err(crate::model::Error::custom_from_err)?
 	}
 
 	pub async fn fetch_all<P, T>(&self, sql: &str, params: P) -> Result<Vec<T>>

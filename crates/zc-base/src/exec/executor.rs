@@ -1,3 +1,4 @@
+use crate::agent::resolve_main_template;
 use crate::config::ConfigManager;
 use crate::exec::{Error, Result, exec_air_chat};
 use crate::model::{
@@ -9,6 +10,7 @@ use simple_fs::SPath;
 use udiffx::SecurityPolicy;
 use value_ext::JsonValueExt;
 use zc_common::event_base::new_mpsc_bounded;
+use zc_common::hbs::HbsData;
 use zc_core::exec::{ExecCmd, ExecCmdRx, ExecCmdTx, ExecEvent, ExecEventRx, ExecEventTx, ExecReq};
 use zc_core::model::Id;
 
@@ -21,7 +23,7 @@ struct ExecutorInner {
 	status_tx: ExecEventTx,
 	// State needed for execution
 	genai_client: genai::Client,
-	base_chat_req: ChatRequest,
+	base_prompt_data: HbsData,
 	space_dir: SPath,
 	model: Option<String>,
 	config_manager: ConfigManager,
@@ -87,8 +89,7 @@ impl Executor {
 		let script_engine = aiprog::ScriptEngine::builder().with_registry(aip_registry).build()?;
 
 		// -- Build the base ai request
-		let system_prompt = prompts::maestro_entry_system(&script_engine)?;
-		let base_chat_req = ChatRequest::from_system(system_prompt);
+		let base_prompt_data = prompts::maestro_entry_data(&script_engine)?;
 
 		Ok((
 			Self {
@@ -96,7 +97,7 @@ impl Executor {
 				inner: ExecutorInner {
 					status_tx,
 					genai_client: genai::Client::new()?,
-					base_chat_req,
+					base_prompt_data,
 					space_dir: config.space_dir,
 					model: config.model,
 					config_manager,
@@ -191,7 +192,7 @@ impl ExecutorInner {
 	) -> Result<()> {
 		// -- Prep clones for the async block to avoid moving `self`
 		let status_tx = self.status_tx.clone();
-		let mut chat_req = self.base_chat_req.clone();
+		let base_prompt_data = &self.base_prompt_data;
 		let genai_client = self.genai_client.clone(); // Assumes your client is cheaply cloneable (Arc-backed)
 		let script_engine = self.script_engine.clone();
 
@@ -207,7 +208,9 @@ impl ExecutorInner {
 			// -- TODO: Load previous context from prog
 
 			// -- Build Prompt / Context
-			chat_req = chat_req.append_message(ChatMessage::user(prompt));
+			let template = resolve_main_template(mm, "maestro", space_id).await?;
+			let system_prompt = prompts::maestro_entry_system(&template, base_prompt_data)?;
+			let chat_req = ChatRequest::from_system(system_prompt).append_message(ChatMessage::user(prompt));
 
 			// -- Execute Air Request
 			let (res, _air_id) = exec_air_chat(

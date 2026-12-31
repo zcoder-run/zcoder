@@ -151,7 +151,21 @@ CREATE TABLE IF NOT EXISTS bench (
 ) STRICT, WITHOUT ROWID",
 );
 
-const ALL_MAIN_TABLES: &[(&str, &str)] = &[UCONTENT_TABLE, RUN_TABLE, AIXC_TABLE, SPACE_TABLE, BENCH_TABLE];
+const AGENT_TABLE: (&str, &str) = (
+	"agent",
+	"
+CREATE TABLE IF NOT EXISTS agent (
+		id                BLOB PRIMARY KEY CHECK (length(id) = 16),
+		space_id          BLOB REFERENCES space(id),
+		ctime             INTEGER NOT NULL,
+		mtime             INTEGER NOT NULL,
+		name              TEXT NOT NULL,
+		main_tmpl         TEXT,
+		main_tmpl_hash_b3 BLOB CHECK (length(main_tmpl_hash_b3) = 32)
+) STRICT, WITHOUT ROWID",
+);
+
+const ALL_MAIN_TABLES: &[(&str, &str)] = &[UCONTENT_TABLE, RUN_TABLE, AIXC_TABLE, SPACE_TABLE, BENCH_TABLE, AGENT_TABLE];
 
 // endregion: --- Main Tables
 
@@ -172,6 +186,14 @@ fn create_schema(con: &Connection) -> Result<()> {
 	con.execute("CREATE INDEX IF NOT EXISTS aixc_run_id ON aixc (run_id)", ())?;
 	con.execute(
 		"CREATE UNIQUE INDEX IF NOT EXISTS bench_default_space_id ON bench (space_id) WHERE position = -1",
+		(),
+	)?;
+	con.execute(
+		"CREATE UNIQUE INDEX IF NOT EXISTS agent_global_name ON agent (name) WHERE space_id IS NULL",
+		(),
+	)?;
+	con.execute(
+		"CREATE UNIQUE INDEX IF NOT EXISTS agent_space_name ON agent (space_id, name) WHERE space_id IS NOT NULL",
 		(),
 	)?;
 

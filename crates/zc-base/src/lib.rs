@@ -1,5 +1,6 @@
 // region:    --- Modules
 
+mod agent;
 pub mod config;
 pub mod exec;
 mod exec_event;
@@ -78,6 +79,8 @@ impl ZcBaseConfig {
 /// in-process stand-in (`InProcBase::start`) so both start the base role the
 /// same way. Must be called from within a Tokio runtime.
 fn start_base_core(config: ZcBaseConfig) -> crate::exec::Result<(RouterMsgTx, ExecEventRx, RouterMsgRx)> {
+	agent::seed_bundled_agents()?;
+
 	// -- Core initialization
 	let (executor, exec_cmd_tx, exec_event_rx) = Executor::new(config.into_executor_config())?;
 	tokio::spawn(async move { executor.start().await });
@@ -113,6 +116,8 @@ pub struct BaseParts {
 
 /// Starts the base role components without the router loop, for use by a standalone server.
 pub fn start_base_parts(config: ZcBaseConfig) -> crate::exec::Result<BaseParts> {
+	agent::seed_bundled_agents()?;
+
 	// -- Core initialization
 	let (executor, exec_cmd_tx, exec_event_source_rx) = Executor::new(config.into_executor_config())?;
 	tokio::spawn(async move {
