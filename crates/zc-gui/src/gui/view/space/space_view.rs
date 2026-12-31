@@ -3,7 +3,8 @@ use super::super::title_view::TitleView;
 use super::bench_state::{BenchState, BenchStateEvent};
 use super::run_popup_view::{RunPopupTab, RunPopupView};
 use super::space_nav_view::SpaceNavView;
-use crate::gui::comp::TextPopup;
+use crate::gui::assets::AppIcon;
+use crate::gui::comp::{Bico, TextPopup};
 use crate::gui::theme::{MONO_FONT_FAMILY, ThemeColors};
 use gpui::{
 	AppContext, Bounds, Context, DispatchPhase, Entity, Focusable, HitboxBehavior, Hsla, InteractiveElement,
@@ -261,6 +262,9 @@ impl SpaceView {
 			.map(|prompt| self.div_run_block(colors.bar_prompt, prompt.clone()));
 		let work = run.map(|run| {
 			let run_id = run.id;
+			let details_tab = [RunPopupTab::Response, RunPopupTab::Prompt]
+				.into_iter()
+				.find(|tab| tab.is_available(state));
 			let status = if run.error.is_some() {
 				"Run failed."
 			} else if run.end.is_none() && run.end_state.is_none() {
@@ -306,13 +310,16 @@ impl SpaceView {
 							.items_center()
 							.gap_1()
 							// -- Content
-							.children([RunPopupTab::Prompt, RunPopupTab::Response].map(|tab| {
-								tab.button(false, tab.is_available(state), cx).on_click(cx.listener(
-									move |this, _, win, cx| {
+							.child(
+								Bico::svg("show-run-details", AppIcon::run_response(), false, cx)
+									.tooltip("Show run details")
+									.disabled(details_tab.is_none())
+									.on_click(cx.listener(move |this, _, win, cx| {
+										if let Some(tab) = details_tab {
 										this.show_run_popup(run_id, tab, win, cx);
-									},
-								))
-							})),
+										}
+									})),
+							),
 					),
 			)
 		});

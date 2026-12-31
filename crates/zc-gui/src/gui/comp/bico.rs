@@ -1,14 +1,15 @@
+use super::ico::Ico;
 use gpui::{
-	App, ClickEvent, ElementId, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled, Svg, Window, rems,
+	App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString,
+	Styled, Svg, Window, div, rems,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{ActiveTheme as _, Disableable, Sizable};
 
-const GLYPH_SIZE_REM: f32 = 0.7;
-
 #[derive(IntoElement)]
 pub(in crate::gui) struct Bico {
 	button: Button,
+	disabled: bool,
 }
 
 /// Constructors.
@@ -18,6 +19,7 @@ impl Bico {
 	pub(in crate::gui) fn new(id: impl Into<ElementId>, glyph: impl Into<SharedString>) -> Self {
 		Self {
 			button: icon_button(id, false).child(glyph.into()),
+			disabled: false,
 		}
 	}
 
@@ -29,7 +31,8 @@ impl Bico {
 			theme.foreground
 		};
 		Self {
-			button: icon_button(id, selected).child(icon.size(rems(GLYPH_SIZE_REM)).flex_none().text_color(foreground)),
+			button: icon_button(id, selected).child(Ico::new(icon, foreground)),
+			disabled: false,
 		}
 	}
 }
@@ -43,6 +46,7 @@ impl Bico {
 
 	pub(in crate::gui) fn disabled(mut self, disabled: bool) -> Self {
 		self.button = self.button.disabled(disabled);
+		self.disabled = disabled;
 		self
 	}
 
@@ -54,8 +58,22 @@ impl Bico {
 
 /// Rendering.
 impl RenderOnce for Bico {
-	fn render(self, _win: &mut Window, _app: &mut App) -> impl IntoElement {
-		self.button
+	fn render(self, _win: &mut Window, app: &mut App) -> impl IntoElement {
+		let highlight = app.theme().foreground.opacity(0.18);
+		div()
+			.group("bico")
+			.relative()
+			.flex_none()
+			.size(rems(Self::SIZE_REM))
+			.child(self.button)
+			.children((!self.disabled).then(|| {
+				div()
+					.absolute()
+					.inset_0()
+					.rounded_md()
+					.cursor_pointer()
+					.group_hover("bico", |style| style.bg(highlight))
+			}))
 	}
 }
 
@@ -68,7 +86,7 @@ fn icon_button(id: impl Into<ElementId>, selected: bool) -> Button {
 		.size(rems(Bico::SIZE_REM))
 		.flex_none()
 		.p_0()
-		.text_size(rems(GLYPH_SIZE_REM))
+		.text_size(rems(Ico::SIZE_REM))
 }
 
 // endregion: --- Support

@@ -109,21 +109,38 @@ impl AgentsDialogView {
 					.flex_1()
 					.min_h_0()
 					.min_w_0()
-					.overflow_y_scroll()
+					.overflow_hidden()
 					// -- Content
-					.child("main.tmpl")
-					.child(Textarea::new(state.input()))
+					.child(Textarea::new(state.input()).size_full())
 			}))
 			.children(state.pending_selection().map(|_| self.div_discard_confirmation(state, cx)))
-			.children(state.has_template().then(|| {
+			.children(state.has_template().then(|| self.div_editor_actions(state, cx)))
+	}
+
+	fn div_editor_actions(&self, state: &AgentsState, cx: &Context<Self>) -> impl IntoElement {
+		let saving = state.operation() == Some(Operation::Save);
+		div()
+			.flex()
+			.flex_none()
+			.justify_end()
+			.gap_2()
+			.child(
+				Button::new("cancel-agent-template")
+					.label("Cancel")
+					.disabled(!state.can_cancel(cx))
+					.on_click(cx.listener(|this, _, win, cx| {
+						this.state.update(cx, |state, cx| state.cancel(win, cx));
+					})),
+			)
+			.child(
 				Button::new("save-agent-template")
 					.primary()
-					.label(if operation == Some(Operation::Save) { "Saving..." } else { "Save" })
+					.label(if saving { "Saving..." } else { "Save" })
 					.disabled(!state.can_save(cx))
 					.on_click(cx.listener(|this, _, win, cx| {
 						this.state.update(cx, |state, cx| state.save(win, cx));
-					}))
-			}))
+					})),
+			)
 	}
 
 	fn div_discard_confirmation(&self, state: &AgentsState, cx: &Context<Self>) -> impl IntoElement {

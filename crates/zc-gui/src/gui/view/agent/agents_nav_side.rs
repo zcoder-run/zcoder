@@ -1,4 +1,6 @@
 use super::agents_state::AgentsState;
+use crate::gui::assets::AppIcon;
+use crate::gui::comp::Ico;
 use crate::gui::theme::ThemeColors;
 use gpui::{
 	Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement,
@@ -27,7 +29,7 @@ impl Render for AgentsNavSide {
 			// -- Identity
 			.id("agents-sidebar")
 			// -- Layout
-			.w(px(184.))
+			.w(px(224.))
 			.max_w(gpui::relative(0.4))
 			.min_h_0()
 			.flex_none()
@@ -50,9 +52,14 @@ impl AgentsNavSide {
 		let id = agent.id;
 		let selected = state.selected() == Some(id);
 		let busy = state.operation().is_some();
-		let scope = if agent.space_id.is_none() { "Global" } else { "Workspace" };
+		let icon = if agent.space_id.is_none() {
+			AppIcon::global()
+		} else {
+			AppIcon::space()
+		};
 		let colors = &cx.global::<ThemeColors>().side_bar;
 		let background = if selected { colors.bkg_selected_row } else { colors.bkg };
+		let foreground = if selected { colors.txt_selected_row } else { colors.txt_row };
 		let hover = if busy {
 			background
 		} else if selected {
@@ -65,26 +72,26 @@ impl AgentsNavSide {
 			.id(SharedString::from(id.to_string()))
 			// -- Layout
 			.flex_none()
+			.min_w_0()
+			.flex()
+			.items_center()
+			.gap_2()
 			.px_2()
 			.py_1()
 			// -- Style
 			.rounded_md()
 			.bg(background)
-			.text_color(if selected { colors.txt_selected_row } else { colors.txt_row })
+			.text_color(foreground)
 			// -- Content
+			.child(Ico::new(icon, foreground))
 			.child(
 				div()
+					.min_w_0()
+					.flex_1()
 					// -- Style
 					.truncate()
 					// -- Content
 					.child(agent.name.clone()),
-			)
-			.child(
-				div()
-					// -- Style
-					.text_sm()
-					// -- Content
-					.child(scope),
 			)
 			// -- Behavior
 			.hover(move |style| style.bg(hover))

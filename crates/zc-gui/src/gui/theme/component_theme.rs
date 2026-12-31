@@ -27,6 +27,11 @@ pub(super) fn apply_component_theme(app: &mut App, scheme: &ColorScheme, window_
 	theme.ring = prime.s500();
 	theme.caret = prime.s400();
 	theme.selection = prime.s500().opacity(0.35);
+
+	theme.primary = prime.s600();
+	theme.primary_foreground = prime.s050();
+	theme.primary_hover = prime.s500();
+	theme.primary_active = prime.s700();
 }
 
 pub(in crate::gui) fn apply_component_rem_size(app: &mut App, rem_size: Pixels) {

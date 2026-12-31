@@ -24,7 +24,7 @@ pub(super) enum Operation {
 /// Constructor.
 impl AgentsState {
 	pub(super) fn new(fmc: Entity<AgentFmc>, win: &mut Window, cx: &mut Context<Self>) -> Self {
-		let input = cx.new(|cx| TextareaState::new(win, cx).auto_grow(4, 16));
+		let input = cx.new(|cx| TextareaState::new(win, cx));
 		let mut state = Self {
 			fmc,
 			input,
@@ -73,6 +73,10 @@ impl AgentsState {
 	pub(super) fn can_save(&self, app: &App) -> bool {
 		self.request.is_none() && self.is_dirty(app)
 	}
+
+	pub(super) fn can_cancel(&self, app: &App) -> bool {
+		self.request.is_none() && (self.pending_selection.is_some() || self.is_dirty(app))
+	}
 }
 
 /// Editor actions.
@@ -111,6 +115,17 @@ impl AgentsState {
 			self.load_template(id, win, cx);
 		} else {
 			self.load_list(win, cx);
+		}
+	}
+
+	pub(super) fn cancel(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+		if self.can_cancel(cx)
+			&& let Some(saved) = self.saved.as_deref()
+		{
+			self.input.update(cx, |input, cx| input.set_value(saved, win, cx));
+			self.pending_selection = None;
+			self.error = None;
+			cx.notify();
 		}
 	}
 
