@@ -2,8 +2,9 @@ use super::actions::{bind_color_mode_shortcut, bind_keys, bind_zoom_shortcuts};
 use super::assets::AppAssets;
 use super::fmc::SpaceCatalogFmc;
 use super::global::UiPrefsState;
-use super::view::{RootView, SpaceCatalogState};
+use super::view::RootView;
 use super::win;
+use crate::gui::view::space::SpaceCatalogState;
 use gpui::{
 	App, AppContext, Entity, Global, TitlebarOptions, WindowBounds, WindowHandle, WindowId, WindowOptions, point, px,
 	size,

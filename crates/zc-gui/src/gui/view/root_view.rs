@@ -1,6 +1,5 @@
 use super::super::app::SpaceIo;
-use super::space_catalog_state::SpaceCatalogState;
-use super::space_view::SpaceView;
+use super::space::{SpaceCatalogState, SpaceView};
 use super::title_view::{SpaceSelected, TitleView, short_space_name};
 use gpui::{
 	AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Task, Window,

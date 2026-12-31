@@ -1,5 +1,5 @@
 use super::bench_state::BenchState;
-use super::title_view::workspace_header_height;
+use super::super::title_view::workspace_header_height;
 use crate::gui::comp::Bico;
 use crate::gui::theme::ThemeColors;
 use gpui::{

@@ -1,12 +1,12 @@
 use super::super::app::TITLEBAR_H;
-use super::space_catalog_state::{SpaceCatalogState, SpaceCatalogStatus};
+use super::space::{SpaceCatalogState, SpaceCatalogStatus};
 use crate::gui::assets::AppIcon;
 use crate::gui::comp::{Bico, popup};
 use crate::gui::global::UiPrefsState;
 use crate::gui::theme::{ThemeColors, ThemeMode};
 use gpui::{
-	App, Context, Entity, EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render, SharedString,
-	StatefulInteractiveElement, Styled, Transformation, Window, div, percentage, px,
+	App, Context, Entity, EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render,
+	SharedString, StatefulInteractiveElement, Styled, Transformation, Window, div, percentage, px,
 };
 use gpui_component::ActiveTheme as _;
 use std::path::{Component, Path};
@@ -16,7 +16,7 @@ use zc_router::WorkspaceCatalogEntry;
 const SPACE_MENU_WIDTH: Pixels = px(360.);
 const SPACE_PATH_MAX_FOLDERS: usize = 4;
 
-pub(super) struct TitleView {
+pub(in crate::gui) struct TitleView {
 	space_name: SharedString,
 	menu_open: bool,
 
@@ -24,22 +24,22 @@ pub(super) struct TitleView {
 	catalog: Entity<SpaceCatalogState>,
 }
 
-pub(super) struct SpaceSelected {
-	pub(super) id: Id,
-	pub(super) dir: String,
+pub(in crate::gui) struct SpaceSelected {
+	pub id: Id,
+	pub dir: String,
 }
 
-pub(super) fn short_space_name(name: &str) -> &str {
+pub(in crate::gui) fn short_space_name(name: &str) -> &str {
 	Path::new(name).file_name().and_then(|part| part.to_str()).unwrap_or(name)
 }
 
-pub(super) fn workspace_header_height(app: &App) -> Pixels {
+pub(in crate::gui) fn workspace_header_height(app: &App) -> Pixels {
 	px(TITLEBAR_H).max(app.theme().font_size * (Bico::SIZE_REM + 0.4))
 }
 
 /// Constructor
 impl TitleView {
-	pub(super) fn new(space_name: SharedString, catalog: Entity<SpaceCatalogState>) -> Self {
+	pub(in crate::gui) fn new(space_name: SharedString, catalog: Entity<SpaceCatalogState>) -> Self {
 		Self {
 			space_name,
 			menu_open: false,
@@ -50,7 +50,7 @@ impl TitleView {
 
 /// Workspace label.
 impl TitleView {
-	pub(super) fn set_space_name(&mut self, name: SharedString, cx: &mut Context<Self>) {
+	pub(in crate::gui) fn set_space_name(&mut self, name: SharedString, cx: &mut Context<Self>) {
 		self.space_name = name;
 		cx.notify();
 	}
@@ -198,7 +198,12 @@ impl TitleView {
 			.rounded_md()
 			// -- Content
 			.children(status)
-			.children(catalog.entries().iter().map(|entry| self.div_space_row(entry, home.as_deref(), cx)))
+			.children(
+				catalog
+					.entries()
+					.iter()
+					.map(|entry| self.div_space_row(entry, home.as_deref(), cx)),
+			)
 			// -- Behavior
 			.occlude();
 
@@ -216,7 +221,12 @@ impl TitleView {
 		)
 	}
 
-	fn div_space_row(&self, entry: &WorkspaceCatalogEntry, home: Option<&Path>, cx: &Context<Self>) -> impl IntoElement {
+	fn div_space_row(
+		&self,
+		entry: &WorkspaceCatalogEntry,
+		home: Option<&Path>,
+		cx: &Context<Self>,
+	) -> impl IntoElement {
 		let id = entry.space.id;
 		let dir = entry.space.dir.clone();
 		let name = entry
@@ -285,7 +295,6 @@ impl TitleView {
 			}))
 	}
 }
-
 
 // region:    --- Support
 

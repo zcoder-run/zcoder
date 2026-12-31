@@ -2,8 +2,8 @@ use super::bench_state::BenchState;
 use crate::gui::assets::AppIcon;
 use crate::gui::comp::Bico;
 use gpui::{
-	App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-	Styled, Window, div, rems,
+	App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Window, div,
+	rems,
 };
 use gpui_component::scroll::ScrollableElement as _;
 use zc_core::model::Id;
@@ -28,7 +28,12 @@ pub(super) enum RunPopupTab {
 impl RunPopupView {
 	pub(super) fn new(benches: Entity<BenchState>, run_id: Id, tab: RunPopupTab, app: &App) -> Option<Self> {
 		let text = tab.text(benches.read(app), run_id)?;
-		Some(Self { run_id, tab, text, benches })
+		Some(Self {
+			run_id,
+			tab,
+			text,
+			benches,
+		})
 	}
 }
 
@@ -39,9 +44,7 @@ impl RunPopupTab {
 			Self::Prompt => ("show-run-prompt", "Show submitted prompt", AppIcon::run_prompt()),
 			Self::Response => ("show-run-responses", "Show raw responses", AppIcon::run_response()),
 		};
-		Bico::svg(id, icon, selected, app)
-			.tooltip(tooltip)
-			.disabled(!available)
+		Bico::svg(id, icon, selected, app).tooltip(tooltip).disabled(!available)
 	}
 
 	pub(super) fn is_available(self, state: &BenchState) -> bool {

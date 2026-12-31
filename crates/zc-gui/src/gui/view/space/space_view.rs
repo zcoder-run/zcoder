@@ -1,14 +1,14 @@
+use super::super::title_view::TitleView;
 use super::bench_state::{BenchState, BenchStateEvent};
 use super::run_popup_view::{RunPopupTab, RunPopupView};
 use super::space_nav_view::SpaceNavView;
-use super::title_view::TitleView;
 use crate::gui::comp::TextPopup;
 use crate::gui::theme::{MONO_FONT_FAMILY, ThemeColors};
 use gpui::{
 	AppContext, Bounds, Context, DispatchPhase, Entity, Focusable, HitboxBehavior, Hsla, InteractiveElement,
 	IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render,
-	ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, canvas, div, fill, point,
-	px, size,
+	ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, canvas, div, fill, point, px,
+	size,
 };
 use gpui_component::Disableable;
 use gpui_component::button::{Button, ButtonVariants};
@@ -23,7 +23,7 @@ const SCROLLBAR_WIDTH: Pixels = px(12.);
 const SCROLLBAR_THUMB_WIDTH: Pixels = px(6.);
 const SCROLLBAR_THUMB_MIN_LENGTH: Pixels = px(24.);
 
-pub(super) struct SpaceView {
+pub struct SpaceView {
 	attachment_error: Option<SharedString>,
 	prompt_focus_pending: bool,
 	result_scroll: ScrollHandle,
@@ -46,12 +46,7 @@ pub(super) struct SpaceView {
 
 /// Constructor
 impl SpaceView {
-	pub(super) fn new(
-		title: Entity<TitleView>,
-		runtime: Handle,
-		win: &mut Window,
-		cx: &mut Context<Self>,
-	) -> Self {
+	pub fn new(title: Entity<TitleView>, runtime: Handle, win: &mut Window, cx: &mut Context<Self>) -> Self {
 		// -- States
 		let benches = cx.new(|cx| BenchState::new(runtime, cx));
 		let prompt = cx.new(|cx| TextareaState::new(win, cx).auto_grow(1, 3).placeholder("Enter a prompt"));
@@ -64,7 +59,10 @@ impl SpaceView {
 			}
 		});
 		let bench_subscription = cx.subscribe_in(&benches, win, |this, _, event, win, cx| {
-			if matches!(event, BenchStateEvent::SelectionChanged | BenchStateEvent::DisplayedRunChanged) {
+			if matches!(
+				event,
+				BenchStateEvent::SelectionChanged | BenchStateEvent::DisplayedRunChanged
+			) {
 				this.text_popup.update(cx, |popup, cx| popup.close(win, cx));
 			}
 			let clear = match event {
@@ -101,20 +99,20 @@ impl SpaceView {
 
 /// Connection status.
 impl SpaceView {
-	pub(super) fn connect(&mut self, client: RouterClient, focus_prompt: bool, cx: &mut Context<Self>) {
+	pub fn connect(&mut self, client: RouterClient, focus_prompt: bool, cx: &mut Context<Self>) {
 		self.attachment_error = None;
 		self.prompt_focus_pending |= focus_prompt;
 		self.benches.update(cx, |state, cx| state.connect(client, cx));
 		cx.notify();
 	}
 
-	pub(super) fn set_connected(&mut self, connected: bool, cx: &mut Context<Self>) {
+	pub fn set_connected(&mut self, connected: bool, cx: &mut Context<Self>) {
 		if !connected {
 			self.benches.update(cx, BenchState::disconnect);
 		}
 	}
 
-	pub(super) fn set_attachment_error(&mut self, error: Option<SharedString>, cx: &mut Context<Self>) {
+	pub fn set_attachment_error(&mut self, error: Option<SharedString>, cx: &mut Context<Self>) {
 		self.attachment_error = error;
 		cx.notify();
 	}
@@ -122,7 +120,7 @@ impl SpaceView {
 
 /// Prompt focus.
 impl SpaceView {
-	pub(super) fn request_prompt_focus(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+	pub fn request_prompt_focus(&mut self, win: &mut Window, cx: &mut Context<Self>) {
 		self.prompt_focus_pending = true;
 		self.focus_prompt_if_ready(win, cx);
 	}
@@ -174,9 +172,13 @@ impl SpaceView {
 				.gap_2()
 				// -- Content
 				.child(err.to_owned())
-				.child(Button::new("retry-bench").label("Retry").on_click(cx.listener(|this, _, _, cx| {
-					this.benches.update(cx, BenchState::retry);
-				})))
+				.child(
+					Button::new("retry-bench")
+						.label("Retry")
+						.on_click(cx.listener(|this, _, _, cx| {
+							this.benches.update(cx, BenchState::retry);
+						})),
+				)
 		});
 		div()
 			// -- Layout
@@ -284,10 +286,11 @@ impl SpaceView {
 							.gap_1()
 							// -- Content
 							.children([RunPopupTab::Prompt, RunPopupTab::Response].map(|tab| {
-								tab.button(false, tab.is_available(state), cx)
-									.on_click(cx.listener(move |this, _, win, cx| {
+								tab.button(false, tab.is_available(state), cx).on_click(cx.listener(
+									move |this, _, win, cx| {
 										this.show_run_popup(run_id, tab, win, cx);
-									}))
+									},
+								))
 							})),
 					),
 			)
@@ -374,7 +377,11 @@ impl SpaceView {
 						}
 						let pointer = event.position.y - track.origin.y;
 						let on_thumb = pointer >= thumb.top && pointer <= thumb.top + thumb.length;
-						let distance = if on_thumb { pointer - thumb.top } else { thumb.length / 2. };
+						let distance = if on_thumb {
+							pointer - thumb.top
+						} else {
+							thumb.length / 2.
+						};
 						grab.set(Some(distance));
 						scroll.set_offset(point(scroll.offset().x, thumb.offset_at(pointer - distance)));
 						app.stop_propagation();
@@ -445,7 +452,6 @@ impl SpaceView {
 	}
 }
 
-
 // region:    --- Support
 
 /// Vertical thumb geometry, relative to the top of the track.
@@ -471,7 +477,12 @@ impl ScrollThumb {
 			return None;
 		}
 		let top = travel * (-offset / max_scroll).clamp(0., 1.);
-		Some(Self { top, length, travel, max_scroll })
+		Some(Self {
+			top,
+			length,
+			travel,
+			max_scroll,
+		})
 	}
 
 	fn from_scroll(track: Bounds<Pixels>, scroll: &ScrollHandle) -> Option<Self> {
@@ -537,7 +548,7 @@ impl SpaceView {
 
 // endregion: --- Support
 
- // region:    --- Tests
+// region:    --- Tests
 
 #[cfg(test)]
 mod tests {
@@ -583,8 +594,14 @@ mod tests {
 	fn test_gui_view_space_view_format_raw_responses() -> Result<()> {
 		// -- Setup & Fixtures
 		let responses = [
-			RunRawResponse { call_number: 2, raw_text: "\nfirst\n<AIProg>content</AIProg>\n".into() },
-			RunRawResponse { call_number: 5, raw_text: "  second\n".into() },
+			RunRawResponse {
+				call_number: 2,
+				raw_text: "\nfirst\n<AIProg>content</AIProg>\n".into(),
+			},
+			RunRawResponse {
+				call_number: 5,
+				raw_text: "  second\n".into(),
+			},
 		];
 
 		// -- Exec
@@ -595,7 +612,10 @@ mod tests {
 		// -- Check
 		assert_eq!(empty, None);
 		assert_eq!(single.as_deref(), Some(responses[0].raw_text.as_str()));
-		assert_eq!(multiple.as_deref(), Some("Call 2\n\n\nfirst\n<AIProg>content</AIProg>\n\n\nCall 5\n\n  second\n"));
+		assert_eq!(
+			multiple.as_deref(),
+			Some("Call 2\n\n\nfirst\n<AIProg>content</AIProg>\n\n\nCall 5\n\n  second\n")
+		);
 		Ok(())
 	}
 }

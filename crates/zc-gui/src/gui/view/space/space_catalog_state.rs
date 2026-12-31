@@ -2,13 +2,13 @@ use crate::gui::fmc::{SpaceCatalogEvent, SpaceCatalogFmc};
 use gpui::{Context, Entity, Subscription};
 use zc_router::WorkspaceCatalogEntry;
 
-pub(in crate::gui) struct SpaceCatalogState {
+pub(crate) struct SpaceCatalogState {
 	entries: Vec<WorkspaceCatalogEntry>,
 	status: SpaceCatalogStatus,
 	_subscription: Subscription,
 }
 
-pub(super) enum SpaceCatalogStatus {
+pub(crate) enum SpaceCatalogStatus {
 	Loading,
 	Ready,
 	Failed(String),
@@ -51,11 +51,11 @@ impl SpaceCatalogState {
 
 /// Render state.
 impl SpaceCatalogState {
-	pub(super) fn entries(&self) -> &[WorkspaceCatalogEntry] {
+	pub fn entries(&self) -> &[WorkspaceCatalogEntry] {
 		&self.entries
 	}
 
-	pub(super) fn status(&self) -> &SpaceCatalogStatus {
+	pub fn status(&self) -> &SpaceCatalogStatus {
 		&self.status
 	}
 }
