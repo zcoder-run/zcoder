@@ -37,7 +37,15 @@ pub fn run_app(
 	runtime: Handle,
 	mut events: mpsc::Receiver<ControlEvent>,
 ) {
-	gpui_platform::application().with_assets(AppAssets).run(move |app| {
+	let assets = match AppAssets::from_archive() {
+		Ok(assets) => assets,
+		Err(err) => {
+			eprintln!("Could not load the zcoder GUI assets: {err}");
+			return;
+		}
+	};
+
+	gpui_platform::application().with_assets(assets).run(move |app| {
 		// -- App-wide setup
 		gpui_component::init(app);
 		UiPrefsState::init(app);

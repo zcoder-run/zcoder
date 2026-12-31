@@ -4,11 +4,11 @@ pub(in crate::gui) struct AppIcon;
 
 /// Asset paths.
 impl AppIcon {
-	pub(super) const CHEVRON_DOWN: &'static str = "icons/chevron-down.svg";
-	pub(super) const RUN_PROMPT: &'static str = "icons/run-prompt.svg";
-	pub(super) const RUN_RESPONSE: &'static str = "icons/run-response.svg";
-	pub(super) const THEME_DARK: &'static str = "icons/theme-dark.svg";
-	pub(super) const THEME_LIGHT: &'static str = "icons/theme-light.svg";
+	pub(super) const CHEVRON_DOWN: &'static str = "ico_chevron_down.svg";
+	pub(super) const RUN_PROMPT: &'static str = "ico_run_prompt.svg";
+	pub(super) const RUN_RESPONSE: &'static str = "ico_run_response.svg";
+	pub(super) const THEME_DARK: &'static str = "ico_theme_dark.svg";
+	pub(super) const THEME_LIGHT: &'static str = "ico_theme_light.svg";
 }
 
 /// Named SVG constructors.

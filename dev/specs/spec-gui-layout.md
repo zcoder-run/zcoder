@@ -4,6 +4,8 @@
 
 Describe the rendered hierarchy of a GUI workspace window, including where the workspace switcher and latest bench result appear.
 
+For the GUI process, connection roles, window lifecycle, and theming, see `dev/specs/spec-zc-gui.md`.
+
 ## Code Design
 
 ### View Hierarchy
