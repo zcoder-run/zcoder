@@ -4,7 +4,7 @@ use derive_more::Display;
 use serde::{Deserialize, Serialize};
 use zc_common::MsgId;
 use zc_common::event_base::{OnceRx, OnceTx, new_once};
-use zc_core::model::{Aixc, Bench, Id, ListAirOptions, ListRunOptions, Run, Space};
+use zc_core::model::{Agent, AgentSummary, Aixc, Bench, Id, ListAirOptions, ListRunOptions, Run, Space};
 
 // region:    --- Types
 
@@ -36,6 +36,14 @@ pub enum ModelRpcReq {
 	RunRawResponses {
 		run_id: Id,
 	},
+	AgentListVisible,
+	AgentGetVisible {
+		agent_id: Id,
+	},
+	AgentUpdateMainTmpl {
+		agent_id: Id,
+		main_tmpl: String,
+	},
 }
 
 impl ModelRpcReq {
@@ -63,6 +71,18 @@ impl ModelRpcReq {
 			ModelRpcReq::RunRawResponses { run_id } => ModelRpcCmd::RunRawResponses {
 				space_id,
 				run_id,
+				res_tx,
+			},
+			ModelRpcReq::AgentListVisible => ModelRpcCmd::AgentListVisible { space_id, res_tx },
+			ModelRpcReq::AgentGetVisible { agent_id } => ModelRpcCmd::AgentGetVisible {
+				space_id,
+				agent_id,
+				res_tx,
+			},
+			ModelRpcReq::AgentUpdateMainTmpl { agent_id, main_tmpl } => ModelRpcCmd::AgentUpdateMainTmpl {
+				space_id,
+				agent_id,
+				main_tmpl,
 				res_tx,
 			},
 		}
@@ -135,6 +155,24 @@ pub enum ModelRpcCmd {
 		run_id: Id,
 		res_tx: OnceTx<ModelRpcReply>,
 	},
+
+	AgentListVisible {
+		space_id: Option<Id>,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
+
+	AgentGetVisible {
+		space_id: Option<Id>,
+		agent_id: Id,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
+
+	AgentUpdateMainTmpl {
+		space_id: Option<Id>,
+		agent_id: Id,
+		main_tmpl: String,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
 }
 
 /// Reply payload returned for a [`ModelRpcCmd`].
@@ -156,6 +194,9 @@ pub enum ModelRpcReply {
 	PromptAccepted(ModelRpcResult<Id>),
 	BenchCreateNumbered(ModelRpcResult<Bench>),
 	RunRawResponses(ModelRpcResult<Vec<RunRawResponse>>),
+	AgentListVisible(ModelRpcResult<Vec<AgentSummary>>),
+	AgentGetVisible(ModelRpcResult<Option<Agent>>),
+	AgentUpdateMainTmpl(ModelRpcResult<Option<Agent>>),
 }
 
 /// Raw model response text and its original call sequence within a run.
@@ -302,6 +343,43 @@ pub async fn run_raw_responses(client: &RouterClient, run_id: Id) -> ModelRpcRes
 	match request(client, ModelRpcReq::RunRawResponses { run_id }, res_tx, res_rx).await? {
 		ModelRpcReply::RunRawResponses(reply) => reply,
 		_ => Err(ModelRpcError::custom("unexpected reply for run_raw_responses")),
+	}
+}
+
+/// Lists global and workspace agents without loading their templates.
+pub async fn agent_list_visible(client: &RouterClient) -> ModelRpcResult<Vec<AgentSummary>> {
+	let (res_tx, res_rx) = new_once("model_rpc_agent_list_visible");
+	match request(client, ModelRpcReq::AgentListVisible, res_tx, res_rx).await? {
+		ModelRpcReply::AgentListVisible(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for agent_list_visible")),
+	}
+}
+
+/// Reads an agent and its template. Missing or out-of-scope agents return `None`.
+pub async fn agent_get_visible(client: &RouterClient, agent_id: Id) -> ModelRpcResult<Option<Agent>> {
+	let (res_tx, res_rx) = new_once("model_rpc_agent_get_visible");
+	let req = ModelRpcReq::AgentGetVisible { agent_id };
+	match request(client, req, res_tx, res_rx).await? {
+		ModelRpcReply::AgentGetVisible(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for agent_get_visible")),
+	}
+}
+
+/// Saves a visible agent's template and returns the persisted row.
+/// Blank input clears the template. Missing or out-of-scope agents return `None`.
+pub async fn agent_update_main_tmpl(
+	client: &RouterClient,
+	agent_id: Id,
+	main_tmpl: impl Into<String>,
+) -> ModelRpcResult<Option<Agent>> {
+	let (res_tx, res_rx) = new_once("model_rpc_agent_update_main_tmpl");
+	let req = ModelRpcReq::AgentUpdateMainTmpl {
+		agent_id,
+		main_tmpl: main_tmpl.into(),
+	};
+	match request(client, req, res_tx, res_rx).await? {
+		ModelRpcReply::AgentUpdateMainTmpl(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for agent_update_main_tmpl")),
 	}
 }
 

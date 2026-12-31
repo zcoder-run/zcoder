@@ -29,6 +29,8 @@ pub(in crate::gui) struct SpaceSelected {
 	pub dir: String,
 }
 
+pub(in crate::gui) struct AgentsRequested;
+
 pub(in crate::gui) fn short_space_name(name: &str) -> &str {
 	Path::new(name).file_name().and_then(|part| part.to_str()).unwrap_or(name)
 }
@@ -58,6 +60,9 @@ impl TitleView {
 
 /// Workspace selection intent.
 impl EventEmitter<SpaceSelected> for TitleView {}
+
+/// Agents dialog intent.
+impl EventEmitter<AgentsRequested> for TitleView {}
 
 /// Rendering
 impl Render for TitleView {
@@ -99,7 +104,7 @@ impl TitleView {
 			.flex()
 			.items_center()
 			.justify_center()
-			.px(px(76.))
+			.px(px(76.).max(cx.theme().font_size * (2. * Bico::SIZE_REM + 0.5) + px(8.)))
 			// -- Content
 			.child(
 				div()
@@ -134,12 +139,12 @@ impl TitleView {
 						cx.notify();
 					})),
 			)
-			.child(self.div_theme_toggle(cx))
+			.child(self.div_title_actions(cx))
 			// -- Behavior
 			.on_mouse_down(MouseButton::Left, |_event, win, _app| win.start_window_move())
 	}
 
-	fn div_theme_toggle(&self, cx: &Context<Self>) -> impl IntoElement {
+	fn div_title_actions(&self, cx: &Context<Self>) -> impl IntoElement {
 		let (icon, tooltip) = match UiPrefsState::color_mode(cx) {
 			ThemeMode::Dark => (AppIcon::theme_dark(), "Switch to light mode"),
 			ThemeMode::Light => (AppIcon::theme_light(), "Switch to dark mode"),
@@ -156,9 +161,19 @@ impl TitleView {
 			.flex()
 			.items_center()
 			.justify_center()
+			.gap_1()
 			// -- Style
 			.text_color(cx.theme().foreground)
 			// -- Content
+			.child(
+				Bico::svg("open-agents", AppIcon::robot(), false, cx)
+					.tooltip("Edit agent templates")
+					.on_click(cx.listener(|this, _, _, cx| {
+						this.menu_open = false;
+						cx.emit(AgentsRequested);
+						cx.notify();
+					})),
+			)
 			.child(
 				Bico::svg("theme-toggle", icon, false, cx)
 					.tooltip(tooltip)

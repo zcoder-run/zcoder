@@ -1,11 +1,12 @@
 use super::Bico;
 use gpui::{
 	AnyView, App, Context, FocusHandle, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
-	Styled, WeakFocusHandle, Window, actions, deferred, div, px, rems,
+	Styled, WeakFocusHandle, Window, actions, deferred, div, px, relative, rems,
 };
 use gpui_component::ActiveTheme as _;
 
 const KEY_CONTEXT: &str = "TextPopup";
+const EDITOR_KEY_CONTEXT: &str = "EditorPopup";
 const OVERLAY_PRIORITY: usize = 2;
 
 actions!(text_popup, [Dismiss, KeepFocus]);
@@ -14,6 +15,7 @@ pub(in crate::gui) struct TextPopup {
 	focus: FocusHandle,
 	previous_focus: Option<WeakFocusHandle>,
 	content: Option<AnyView>,
+	editor: bool,
 }
 
 pub(in crate::gui) fn bind_text_popup_keys(app: &mut App) {
@@ -23,6 +25,7 @@ pub(in crate::gui) fn bind_text_popup_keys(app: &mut App) {
 		KeyBinding::new("space", Dismiss, Some(KEY_CONTEXT)),
 		KeyBinding::new("tab", KeepFocus, Some(KEY_CONTEXT)),
 		KeyBinding::new("shift-tab", KeepFocus, Some(KEY_CONTEXT)),
+		KeyBinding::new("escape", Dismiss, Some(EDITOR_KEY_CONTEXT)),
 	]);
 }
 
@@ -33,6 +36,7 @@ impl TextPopup {
 			focus: cx.focus_handle(),
 			previous_focus: None,
 			content: None,
+			editor: false,
 		}
 	}
 }
@@ -40,10 +44,19 @@ impl TextPopup {
 /// Modal lifecycle.
 impl TextPopup {
 	pub(in crate::gui) fn open(&mut self, content: AnyView, win: &mut Window, cx: &mut Context<Self>) {
+		self.open_content(content, false, win, cx);
+	}
+
+	pub(in crate::gui) fn open_editor(&mut self, content: AnyView, win: &mut Window, cx: &mut Context<Self>) {
+		self.open_content(content, true, win, cx);
+	}
+
+	fn open_content(&mut self, content: AnyView, editor: bool, win: &mut Window, cx: &mut Context<Self>) {
 		if !self.is_open() {
 			self.previous_focus = win.focused(cx).map(|focus| focus.downgrade());
 		}
 		self.content = Some(content);
+		self.editor = editor;
 		win.focus(&self.focus, cx);
 		cx.notify();
 	}
@@ -52,6 +65,7 @@ impl TextPopup {
 		if self.content.take().is_none() {
 			return;
 		}
+		self.editor = false;
 		let previous_focus = self.previous_focus.take().and_then(|focus| focus.upgrade());
 		if let Some(focus) = previous_focus {
 			win.focus(&focus, cx);
@@ -63,6 +77,10 @@ impl TextPopup {
 
 	pub(in crate::gui) fn is_open(&self) -> bool {
 		self.content.is_some()
+	}
+
+	pub(in crate::gui) fn is_editor(&self) -> bool {
+		self.editor
 	}
 }
 
@@ -84,14 +102,14 @@ impl Render for TextPopup {
 						.flex()
 						.items_center()
 						.justify_center()
-						.p_4()
+						.p(if self.editor { rems(0.) } else { rems(1.) })
 						// -- Style
 						.bg(backdrop)
 						// -- Content
 						.child(self.div_panel(content.clone(), cx))
 						// -- Behavior
 						.occlude()
-						.key_context(KEY_CONTEXT)
+						.key_context(if self.editor { EDITOR_KEY_CONTEXT } else { KEY_CONTEXT })
 						.on_action(cx.listener(|this, _: &Dismiss, win, cx| {
 							cx.stop_propagation();
 							this.close(win, cx);
@@ -111,13 +129,16 @@ impl Render for TextPopup {
 impl TextPopup {
 	fn div_panel(&self, content: AnyView, cx: &Context<Self>) -> impl IntoElement {
 		let theme = cx.theme();
-		div()
+		let panel = div()
 			// -- Layout
 			.relative()
-			.w_full()
-			.max_w(px(760.))
-			.h_full()
-			.max_h(px(640.))
+			.min_w_0();
+		let panel = if self.editor {
+			panel.w(relative(0.8)).h(relative(0.8))
+		} else {
+			panel.w_full().max_w(px(760.)).h_full().max_h(px(640.))
+		};
+		panel
 			.min_h_0()
 			.flex()
 			.flex_col()

@@ -1,4 +1,4 @@
-use crate::model::{AixcBmc, BenchBmc, Id, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager};
+use crate::model::{AgentBmc, AixcBmc, BenchBmc, Id, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager};
 use zc_router::{
 	ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, ModelRpcResult, RunRawResponse, WorkspaceCatalogEntry,
 };
@@ -111,6 +111,38 @@ async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
 				Err(err) => Err(err),
 			};
 			res_tx.send(ModelRpcReply::RunRawResponses(reply));
+		}
+		ModelRpcCmd::AgentListVisible { space_id, res_tx } => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => AgentBmc::list_visible(mm, space_id).await.map_err(map_model_err),
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::AgentListVisible(reply));
+		}
+		ModelRpcCmd::AgentGetVisible {
+			space_id,
+			agent_id,
+			res_tx,
+		} => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => AgentBmc::get_visible(mm, space_id, agent_id).await.map_err(map_model_err),
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::AgentGetVisible(reply));
+		}
+		ModelRpcCmd::AgentUpdateMainTmpl {
+			space_id,
+			agent_id,
+			main_tmpl,
+			res_tx,
+		} => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => AgentBmc::update_main_tmpl(mm, space_id, agent_id, main_tmpl)
+					.await
+					.map_err(map_model_err),
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::AgentUpdateMainTmpl(reply));
 		}
 	}
 }

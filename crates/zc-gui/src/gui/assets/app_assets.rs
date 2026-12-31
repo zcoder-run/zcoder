@@ -84,6 +84,7 @@ mod tests {
 
 		for path in [
 			AppIcon::CHEVRON_DOWN,
+			AppIcon::ROBOT,
 			AppIcon::RUN_PROMPT,
 			AppIcon::RUN_RESPONSE,
 			AppIcon::THEME_DARK,

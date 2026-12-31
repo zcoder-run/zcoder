@@ -30,6 +30,7 @@ pub(super) enum BenchStateEvent {
 	SelectionChanged,
 	DisplayedRunChanged,
 	PromptAccepted(String),
+	WorkspaceDisconnected,
 }
 
 /// Constructor.
@@ -82,6 +83,9 @@ impl BenchState {
 
 	pub(super) fn disconnect(&mut self, cx: &mut Context<Self>) {
 		self.fmc.update(cx, |fmc, _| fmc.disconnect());
+		if self.connected {
+			cx.emit(BenchStateEvent::WorkspaceDisconnected);
+		}
 		self.connected = false;
 		self.clear_raw_responses();
 		self.run_metrics_tick = None;

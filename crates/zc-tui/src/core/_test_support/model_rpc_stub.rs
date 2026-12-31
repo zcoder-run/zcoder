@@ -130,6 +130,21 @@ async fn run_model_rpc_stub(mut model_rpc_cmd_rx: ModelRpcCmdRx, attached_space_
 					"raw responses are not supported by the TUI test stub",
 				))));
 			}
+			ModelRpcCmd::AgentListVisible { res_tx, .. } => {
+				res_tx.send(ModelRpcReply::AgentListVisible(Err(ModelRpcError::custom(
+					"agent listing is not supported by the TUI test stub",
+				))));
+			}
+			ModelRpcCmd::AgentGetVisible { res_tx, .. } => {
+				res_tx.send(ModelRpcReply::AgentGetVisible(Err(ModelRpcError::custom(
+					"agent reads are not supported by the TUI test stub",
+				))));
+			}
+			ModelRpcCmd::AgentUpdateMainTmpl { res_tx, .. } => {
+				res_tx.send(ModelRpcReply::AgentUpdateMainTmpl(Err(ModelRpcError::custom(
+					"agent template updates are not supported by the TUI test stub",
+				))));
+			}
 		}
 	}
 }

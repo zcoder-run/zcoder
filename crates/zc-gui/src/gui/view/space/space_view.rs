@@ -1,3 +1,4 @@
+use super::super::agent::AgentsDialogView;
 use super::super::title_view::TitleView;
 use super::bench_state::{BenchState, BenchStateEvent};
 use super::run_popup_view::{RunPopupTab, RunPopupView};
@@ -59,15 +60,18 @@ impl SpaceView {
 			}
 		});
 		let bench_subscription = cx.subscribe_in(&benches, win, |this, _, event, win, cx| {
-			if matches!(
-				event,
-				BenchStateEvent::SelectionChanged | BenchStateEvent::DisplayedRunChanged
-			) {
+			let editor_open = this.text_popup.read(cx).is_editor();
+			let close_popup = match event {
+				BenchStateEvent::WorkspaceDisconnected => editor_open,
+				BenchStateEvent::SelectionChanged | BenchStateEvent::DisplayedRunChanged => !editor_open,
+				BenchStateEvent::PromptAccepted(_) => false,
+			};
+			if close_popup {
 				this.text_popup.update(cx, |popup, cx| popup.close(win, cx));
 			}
 			let clear = match event {
 				BenchStateEvent::SelectionChanged => true,
-				BenchStateEvent::DisplayedRunChanged => false,
+				BenchStateEvent::DisplayedRunChanged | BenchStateEvent::WorkspaceDisconnected => false,
 				BenchStateEvent::PromptAccepted(submitted) => {
 					this.prompt.read(cx).value().as_str() == submitted.as_str()
 				}
@@ -123,6 +127,23 @@ impl SpaceView {
 	pub fn request_prompt_focus(&mut self, win: &mut Window, cx: &mut Context<Self>) {
 		self.prompt_focus_pending = true;
 		self.focus_prompt_if_ready(win, cx);
+	}
+}
+
+/// Agents dialog.
+impl SpaceView {
+	pub(in crate::gui) fn show_agents(
+		&mut self,
+		client: RouterClient,
+		runtime: Handle,
+		win: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		if !self.benches.read(cx).connected() || self.text_popup.read(cx).is_editor() {
+			return;
+		}
+		let content = cx.new(|cx| AgentsDialogView::new(client, runtime, win, cx));
+		self.text_popup.update(cx, |popup, cx| popup.open_editor(content.into(), win, cx));
 	}
 }
 

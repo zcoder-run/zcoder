@@ -3,6 +3,8 @@ use modql::SqliteFromRow;
 use modql::field::Fields;
 use serde::{Deserialize, Serialize};
 
+// region:    --- Types
+
 #[derive(Debug, Clone, Fields, SqliteFromRow, Serialize, Deserialize)]
 pub struct Agent {
 	// -- Keys
@@ -22,6 +24,16 @@ pub struct Agent {
 	/// Raw BLAKE3 digest of the stored template, absent when there is no template.
 	pub main_tmpl_hash_b3: Option<Vec<u8>>,
 }
+
+/// A visible agent's identity and scope, without its template.
+#[derive(Debug, Clone, SqliteFromRow, Serialize, Deserialize)]
+pub struct AgentSummary {
+	pub id: Id,
+	pub space_id: Option<Id>,
+	pub name: String,
+}
+
+// endregion: --- Types
 
 /// Scope
 impl Agent {

@@ -1,6 +1,6 @@
 use super::super::app::SpaceIo;
 use super::space::{SpaceCatalogState, SpaceView};
-use super::title_view::{SpaceSelected, TitleView, short_space_name};
+use super::title_view::{AgentsRequested, SpaceSelected, TitleView, short_space_name};
 use gpui::{
 	AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Task, Window,
 	div,
@@ -21,6 +21,7 @@ pub struct RootView {
 	title: Entity<TitleView>,
 	space: Entity<SpaceView>,
 	_title_subscription: Subscription,
+	_agents_subscription: Subscription,
 }
 
 /// Constructor
@@ -41,6 +42,12 @@ impl RootView {
 		let title_subscription = cx.subscribe_in(&title, win, |this, _, event: &SpaceSelected, win, cx| {
 			this.select_space(event.id, event.dir.clone(), None, win, cx);
 		});
+		let agents_subscription = cx.subscribe_in(&title, win, |this, _, _: &AgentsRequested, win, cx| {
+			if let Some(client) = this.client.clone() {
+				let runtime = this.io.runtime.clone();
+				this.space.update(cx, |view, cx| view.show_agents(client, runtime, win, cx));
+			}
+		});
 		let space_id = client.space_id();
 		release_unused_receivers(&client);
 		Self {
@@ -52,6 +59,7 @@ impl RootView {
 			title,
 			space,
 			_title_subscription: title_subscription,
+			_agents_subscription: agents_subscription,
 		}
 	}
 }

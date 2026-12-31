@@ -5,6 +5,7 @@ pub(in crate::gui) struct AppIcon;
 /// Asset paths.
 impl AppIcon {
 	pub(super) const CHEVRON_DOWN: &'static str = "ico_chevron_down.svg";
+	pub(super) const ROBOT: &'static str = "ico_robot.svg";
 	pub(super) const RUN_PROMPT: &'static str = "ico_run_prompt.svg";
 	pub(super) const RUN_RESPONSE: &'static str = "ico_run_response.svg";
 	pub(super) const THEME_DARK: &'static str = "ico_theme_dark.svg";
@@ -15,6 +16,10 @@ impl AppIcon {
 impl AppIcon {
 	pub(in crate::gui) fn chevron_down() -> Svg {
 		svg().path(Self::CHEVRON_DOWN)
+	}
+
+	pub(in crate::gui) fn robot() -> Svg {
+		svg().path(Self::ROBOT)
 	}
 
 	pub(in crate::gui) fn run_prompt() -> Svg {

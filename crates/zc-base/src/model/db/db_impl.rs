@@ -145,6 +145,20 @@ impl Db {
 		let conn_g = self.con.lock()?;
 		_fetch_all::<P, T>(&conn_g, sql, params)
 	}
+
+	pub(in crate::model) async fn fetch_all_in_blocking<P, T>(&self, sql: &'static str, params: P) -> Result<Vec<T>>
+	where
+		P: Params + Send + 'static,
+		T: SqliteFromRow + Send + 'static,
+	{
+		let db = self.clone();
+		tokio::task::spawn_blocking(move || {
+			let conn_g = db.con.lock()?;
+			_fetch_all::<P, T>(&conn_g, sql, params)
+		})
+		.await
+		.map_err(crate::model::Error::custom_from_err)?
+	}
 }
 
 impl<'a> DbTx<'a> {

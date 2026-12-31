@@ -551,6 +551,92 @@ mod uds_tests {
 	}
 
 	#[tokio::test]
+	async fn test_router_client_uds_agent_operations_use_assigned_space() -> Result<()> {
+		// -- Setup & Fixtures
+		use crate::{ModelRpcReq, agent_get_visible, agent_list_visible, agent_update_main_tmpl};
+		use zc_core::model::{Agent, AgentSummary, EpochUs};
+
+		let (socket_path, _watch, mut rpc_rx, _model_tx) =
+			start_server("zc-router-test-uds-agents.sock", Arc::new(PathStubResolver)).await?;
+		let owner = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-a")).await?;
+		let other = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-b")).await?;
+		let owner_space = owner.space_id().ok_or("missing owner workspace")?;
+		let other_space = other.space_id().ok_or("missing other workspace")?;
+		assert_ne!(owner_space, other_space);
+		let agent_id = Id::try_from("00000000-0000-0000-0000-000000000003".to_string())?;
+		let now = EpochUs::now();
+		tokio::spawn(async move {
+			let mut agent = Agent {
+				id: agent_id,
+				space_id: Some(owner_space),
+				ctime: now,
+				mtime: now,
+				name: "maestro".into(),
+				main_tmpl: Some("original".into()),
+				main_tmpl_hash_b3: None,
+			};
+			while let Ok(cmd) = rpc_rx.recv().await {
+				match cmd {
+					ModelRpcCmd::AgentListVisible { space_id, res_tx } => {
+						let entries = if space_id == Some(owner_space) {
+							vec![AgentSummary { id: agent.id, space_id: agent.space_id, name: agent.name.clone() }]
+						} else {
+							Vec::new()
+						};
+						res_tx.send(ModelRpcReply::AgentListVisible(Ok(entries)));
+					}
+					ModelRpcCmd::AgentGetVisible { space_id, agent_id: target, res_tx } => {
+						let visible = space_id == Some(owner_space) && target == agent_id;
+						res_tx.send(ModelRpcReply::AgentGetVisible(Ok(visible.then(|| agent.clone()))));
+					}
+					ModelRpcCmd::AgentUpdateMainTmpl { space_id, agent_id: target, main_tmpl, res_tx } => {
+						let saved = if space_id == Some(owner_space) && target == agent_id {
+							agent.main_tmpl = Some(main_tmpl.trim().to_owned());
+							Some(agent.clone())
+						} else {
+							None
+						};
+						res_tx.send(ModelRpcReply::AgentUpdateMainTmpl(Ok(saved)));
+					}
+					_ => {}
+				}
+			}
+		});
+		let wait = Duration::from_secs(1);
+
+		// -- Exec
+		let listed = tokio::time::timeout(wait, agent_list_visible(&owner)).await??;
+		let original = tokio::time::timeout(wait, agent_get_visible(&owner, agent_id)).await??;
+		let saved = tokio::time::timeout(wait, agent_update_main_tmpl(&owner, agent_id, "  updated\n")).await??;
+		let other_list = tokio::time::timeout(wait, agent_list_visible(&other)).await??;
+		let other_read = tokio::time::timeout(wait, agent_get_visible(&other, agent_id)).await??;
+		let mut msg = RouterMsg::new(RouterMsgData::ModelRpcReq(ModelRpcReq::AgentUpdateMainTmpl {
+			agent_id,
+			main_tmpl: "not visible".into(),
+		}));
+		msg.space_id = owner_space;
+		let (res_tx, res_rx) = new_once("test_agent_update_assigned_space");
+		other.register_pending(msg.msg_id, res_tx)?;
+		other.send(msg).await?;
+		let rejected = tokio::time::timeout(wait, res_rx.recv()).await??;
+		let persisted = tokio::time::timeout(wait, agent_get_visible(&owner, agent_id)).await??;
+
+		// -- Check
+		let [summary] = listed.as_slice() else {
+			return Err("expected one visible agent".into());
+		};
+		assert_eq!(summary.id, agent_id);
+		assert_eq!(summary.space_id, Some(owner_space));
+		assert_eq!(original.ok_or("missing original agent")?.main_tmpl.as_deref(), Some("original"));
+		assert_eq!(saved.ok_or("missing saved agent")?.main_tmpl.as_deref(), Some("updated"));
+		assert!(other_list.is_empty());
+		assert!(other_read.is_none());
+		assert!(matches!(rejected, ModelRpcReply::AgentUpdateMainTmpl(Ok(None))));
+		assert_eq!(persisted.ok_or("missing persisted agent")?.main_tmpl.as_deref(), Some("updated"));
+		Ok(())
+	}
+
+	#[tokio::test]
 	async fn test_router_client_uds_attach_err() -> Result<()> {
 		let resolver = Arc::new(StubResolver {
 			id: Id::default(),
