@@ -9,6 +9,7 @@ use gpui_component::{ActiveTheme as _, Disableable, Sizable};
 #[derive(IntoElement)]
 pub(in crate::gui) struct Bico {
 	button: Button,
+	selected: bool,
 	disabled: bool,
 }
 
@@ -18,20 +19,16 @@ impl Bico {
 
 	pub(in crate::gui) fn new(id: impl Into<ElementId>, glyph: impl Into<SharedString>) -> Self {
 		Self {
-			button: icon_button(id, false).child(glyph.into()),
+			button: icon_button(id).child(glyph.into()),
+			selected: false,
 			disabled: false,
 		}
 	}
 
 	pub(in crate::gui) fn svg(id: impl Into<ElementId>, icon: Svg, selected: bool, app: &App) -> Self {
-		let theme = app.theme();
-		let foreground = if selected {
-			theme.primary_foreground
-		} else {
-			theme.foreground
-		};
 		Self {
-			button: icon_button(id, selected).child(Ico::new(icon, foreground)),
+			button: icon_button(id).child(Ico::new(icon, app.theme().foreground)),
+			selected,
 			disabled: false,
 		}
 	}
@@ -59,12 +56,16 @@ impl Bico {
 /// Rendering.
 impl RenderOnce for Bico {
 	fn render(self, _win: &mut Window, app: &mut App) -> impl IntoElement {
-		let highlight = app.theme().foreground.opacity(0.18);
+		let foreground = app.theme().foreground;
+		let selection = foreground.opacity(if self.selected { 0.14 } else { 0.0 });
+		let highlight = foreground.opacity(0.18);
 		div()
 			.group("bico")
 			.relative()
 			.flex_none()
 			.size(rems(Self::SIZE_REM))
+			.rounded_md()
+			.bg(selection)
 			.child(self.button)
 			.children((!self.disabled).then(|| {
 				div()
@@ -79,10 +80,10 @@ impl RenderOnce for Bico {
 
 // region:    --- Support
 
-fn icon_button(id: impl Into<ElementId>, selected: bool) -> Button {
-	let button = Button::new(id).xsmall();
-	let button = if selected { button.primary() } else { button.ghost() };
-	button
+fn icon_button(id: impl Into<ElementId>) -> Button {
+	Button::new(id)
+		.xsmall()
+		.ghost()
 		.size(rems(Bico::SIZE_REM))
 		.flex_none()
 		.p_0()
