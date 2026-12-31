@@ -3,8 +3,9 @@ use crate::gui::assets::AppIcon;
 use crate::gui::comp::Bico;
 use gpui::{
 	App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-	StatefulInteractiveElement, Styled, Window, div, rems,
+	Styled, Window, div, rems,
 };
+use gpui_component::scroll::ScrollableElement as _;
 use zc_core::model::Id;
 use zc_router::RunRawResponse;
 
@@ -76,9 +77,18 @@ impl Render for RunPopupView {
 					.flex_1()
 					.min_h_0()
 					.min_w_0()
-					.overflow_y_scroll()
+					.overflow_hidden()
 					// -- Content
-					.child(self.text.clone()),
+					.child(
+						div()
+							// -- Identity
+							.id("run-popup-text-scroll")
+							// -- Layout
+							.size_full()
+							// -- Content
+							.child(self.text.clone())
+							.overflow_y_scrollbar(),
+					),
 			)
 	}
 }
