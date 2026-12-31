@@ -1,4 +1,5 @@
 use derive_more::{Display, From};
+use std::convert::Infallible;
 
 pub type Result<T> = core::result::Result<T, Error>;
 
@@ -13,6 +14,8 @@ pub enum Error {
 	Io(std::io::Error),
 	#[from]
 	Json(serde_json::Error),
+	#[from]
+	Handlebars(handlebars::RenderError),
 	#[from]
 	SimpleFs(simple_fs::Error),
 	#[from]
@@ -38,6 +41,17 @@ impl Error {
 }
 
 // endregion: --- Custom
+
+// region:    --- Froms
+
+/// Allows infallible conversions to use the crate's error type.
+impl From<Infallible> for Error {
+	fn from(value: Infallible) -> Self {
+		match value {}
+	}
+}
+
+// endregion: --- Froms
 
 // region:    --- Error Boilerplate
 

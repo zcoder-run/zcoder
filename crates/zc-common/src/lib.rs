@@ -12,6 +12,7 @@ pub mod consts;
 pub mod dirs;
 pub mod event_base;
 pub mod hash;
+pub mod hbs;
 pub mod jsons;
 pub mod time;
 pub mod yaml;

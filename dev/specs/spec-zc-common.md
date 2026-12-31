@@ -14,6 +14,7 @@ crates/zc-common/src/
   error.rs       # local Error and Result
   cache.rs       # file cache helpers
   event_base.rs  # bounded mpsc channel primitives
+  hbs/           # Handlebars render helpers, render and HbsData
   msg_id.rs      # message id newtype
   time.rs        # time helpers
   yaml.rs        # content conversion helpers
@@ -30,6 +31,7 @@ pub use error::{Error, Result};
 
 pub mod cache;
 pub mod event_base;
+pub mod hbs;
 pub mod msg_id;
 pub mod time;
 pub mod yaml;
@@ -41,6 +43,9 @@ pub mod yaml;
 
 - `error`: local `Error` and `Result`, scoped to this crate only
 - `event_base`: bounded mpsc channel primitives, `MpscTx`, `MpscRx`, and `new_mpsc_bounded(name, capacity)`
+
+- `hbs`: `render(tmpl, data)` accepts `HbsData`, `Some(HbsData)`, `None` for a JSON null context, or a fallible conversion into `HbsData` whose error converts to `zc_common::Error`. Use `HbsData::from_serializable` to prepare raw serializable values.
+
 - `msg_id`: the `MsgId` newtype that identifies a message crossing the router boundary
 - `time`: time helpers such as `now_micro()`
 - `cache`: file cache helpers such as `save_file_cache(name, content)`
