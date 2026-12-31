@@ -4,8 +4,8 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use zc_core::model::{Bench, EntityType, Id, Run};
 use zc_router::{
-	ExecCmd, ModelRpcResult, RouterClient, RouterMsgData, RunRawResponse, bench_create_numbered, bench_list_active,
-	run_latest_for_bench, run_raw_responses, submit_prompt,
+	ExecCmd, ModelRpcResult, RouterClient, RouterMsgData, RunModelInfo, RunRawResponse, bench_create_numbered,
+	bench_list_active, run_latest_for_bench, run_model_info, run_raw_responses, submit_prompt,
 };
 
 pub(in crate::gui) struct BenchFmc {
@@ -46,7 +46,7 @@ impl BenchFmc {
 				}
 				let event = match change.entity {
 					EntityType::Space => BenchEvent::ActiveChanged,
-					EntityType::Run => {
+					EntityType::Run | EntityType::Aixc => {
 						let Some(bench_id) = change.bench_id else {
 							continue;
 						};
@@ -87,6 +87,12 @@ impl BenchFmc {
 	pub(in crate::gui) fn latest(&self, bench_id: Id, app: &App) -> Option<Task<BenchRpcResult<Option<Run>>>> {
 		self.request(app, "Could not load the latest run in time.", async move |client| {
 			run_latest_for_bench(&client, bench_id).await
+		})
+	}
+
+	pub(in crate::gui) fn model_info(&self, run_id: Id, app: &App) -> Option<Task<BenchRpcResult<Option<RunModelInfo>>>> {
+		self.request(app, "Could not load run model information in time.", async move |client| {
+			run_model_info(&client, run_id).await
 		})
 	}
 

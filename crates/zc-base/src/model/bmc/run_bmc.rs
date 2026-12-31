@@ -146,6 +146,26 @@ impl RunBmc {
 		mm.db().fetch_first(&sql, (space_id, bench_id)).await
 	}
 
+	/// Reads only the model metadata from the latest AI call in the requested workspace.
+	pub(crate) async fn model_names(
+		mm: &ModelManager,
+		space_id: Id,
+		run_id: Id,
+	) -> Result<Option<(Option<String>, Option<String>)>> {
+		let row: Option<StoredRunModel> = mm
+			.db()
+			.fetch_first(
+				"SELECT x.model_ov, x.model_upstream
+				 FROM aixc AS x
+				 JOIN run AS r ON r.id = x.run_id
+				 WHERE r.space_id = ?1 AND r.id = ?2
+				 ORDER BY x.idx DESC LIMIT 1",
+				(space_id, run_id),
+			)
+			.await?;
+		Ok(row.map(|row| (row.model_ov, row.model_upstream)))
+	}
+
 	/// Reads raw response text with its original call sequence for a run in the requested workspace.
 	pub(crate) async fn raw_responses(mm: &ModelManager, space_id: Id, run_id: Id) -> Result<Vec<(i64, String)>> {
 		let rows: Vec<StoredRunResponse> = mm
@@ -190,6 +210,12 @@ impl RunBmc {
 // endregion: --- Bmc
 
 // region:    --- Support
+
+#[derive(SqliteFromRow)]
+struct StoredRunModel {
+	model_ov: Option<String>,
+	model_upstream: Option<String>,
+}
 
 #[derive(SqliteFromRow)]
 struct StoredRunResponse {

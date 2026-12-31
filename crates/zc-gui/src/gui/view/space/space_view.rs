@@ -19,7 +19,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use tokio::runtime::Handle;
 use zc_core::model::Id;
-use zc_router::RouterClient;
+use zc_router::{RouterClient, RunModelInfo};
 
 const SCROLLBAR_WIDTH: Pixels = px(12.);
 const SCROLLBAR_THUMB_WIDTH: Pixels = px(6.);
@@ -265,19 +265,27 @@ impl SpaceView {
 			let details_tab = [RunPopupTab::Response, RunPopupTab::Prompt]
 				.into_iter()
 				.find(|tab| tab.is_available(state));
+			let running = run.end.is_none() && run.end_state.is_none() && run.error.is_none();
 			let status = if run.error.is_some() {
 				"Run failed."
-			} else if run.end.is_none() && run.end_state.is_none() {
+			} else if running {
 				"Run in progress..."
 			} else if run.answer.is_none() {
 				"This run finished without an answer."
 			} else {
 				"Run finished."
 			};
-			let metrics = format_run_metrics(run.total_cost, state.run_elapsed_seconds()).map(|metrics| {
+			let metrics = format_run_metrics(
+				state.run_model_info(),
+				running,
+				run.total_cost,
+				state.run_elapsed_seconds(),
+			)
+			.map(|metrics| {
 				div()
 					// -- Layout
-					.flex_none()
+					.min_w_0()
+					.truncate()
 					// -- Style
 					.font_family(MONO_FONT_FAMILY)
 					.text_sm()
@@ -554,14 +562,29 @@ impl SpaceView {
 	}
 }
 
-fn format_run_metrics(cost: Option<f64>, elapsed_seconds: Option<f64>) -> Option<String> {
-	let price = cost.map(|cost| format!("${cost:.4}").replace('.', ","));
+fn format_run_metrics(
+	model: Option<&RunModelInfo>,
+	running: bool,
+	cost: Option<f64>,
+	elapsed_seconds: Option<f64>,
+) -> Option<String> {
+	let name = model.and_then(|model| {
+		if running {
+			model.resolved_model.as_deref()
+		} else {
+			model.response_model.as_deref().or(model.resolved_model.as_deref())
+		}
+	});
+	let price = if running {
+		model
+			.and_then(|model| model.rates)
+			.map(|rates| format!("${}/${} MTokens", rates.input_per_million, rates.output_per_million))
+	} else {
+		cost.map(|cost| format!("${cost:.4}").replace('.', ","))
+	};
 	let duration = elapsed_seconds.map(|seconds| format!("{seconds:.1}s"));
-	match (price, duration) {
-		(Some(price), Some(duration)) => Some(format!("{price} | {duration}")),
-		(Some(metric), None) | (None, Some(metric)) => Some(metric),
-		(None, None) => None,
-	}
+	let parts: Vec<_> = [name, price.as_deref(), duration.as_deref()].into_iter().flatten().collect();
+	(!parts.is_empty()).then(|| parts.join(" | "))
 }
 
 /// Run text actions.
@@ -583,9 +606,40 @@ mod tests {
 	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 	use super::super::run_popup_view::{available_prompt, format_raw_responses};
-	use super::ScrollThumb;
+	use super::{ScrollThumb, format_run_metrics};
 	use gpui::px;
-	use zc_router::RunRawResponse;
+	use zc_router::{RunModelInfo, RunModelRates, RunRawResponse};
+
+	#[test]
+	fn test_gui_view_space_view_format_run_metrics_running_and_finished() -> Result<()> {
+		// -- Setup & Fixtures
+		let model = RunModelInfo {
+			resolved_model: Some("model_name".into()),
+			response_model: Some("response_model_name".into()),
+			rates: Some(RunModelRates {
+				input_per_million: 2.5,
+				output_per_million: 10.,
+			}),
+		};
+
+		// -- Exec & Check
+		let active = format_run_metrics(Some(&model), true, Some(0.0012), Some(2.));
+		assert_eq!(active.as_deref(), Some("model_name | $2.5/$10 MTokens | 2.0s"));
+		let finished = format_run_metrics(Some(&model), false, Some(0.0012), Some(2.));
+		assert_eq!(finished.as_deref(), Some("response_model_name | $0,0012 | 2.0s"));
+
+		let unpriced = RunModelInfo {
+			response_model: None,
+			rates: None,
+			..model
+		};
+		for running in [true, false] {
+			let metrics = format_run_metrics(Some(&unpriced), running, None, Some(2.));
+			assert_eq!(metrics.as_deref(), Some("model_name | 2.0s"));
+		}
+		assert_eq!(format_run_metrics(None, true, None, None), None);
+		Ok(())
+	}
 
 	#[test]
 	fn test_gui_view_space_view_scroll_thumb() -> Result<()> {

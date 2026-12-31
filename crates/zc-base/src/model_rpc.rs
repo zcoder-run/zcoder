@@ -1,6 +1,8 @@
 use crate::model::{AgentBmc, AixcBmc, BenchBmc, Id, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager};
+use std::sync::LazyLock;
 use zc_router::{
-	ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, ModelRpcResult, RunRawResponse, WorkspaceCatalogEntry,
+	ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, ModelRpcResult, RunModelInfo, RunModelRates,
+	RunRawResponse, WorkspaceCatalogEntry,
 };
 
 // region:    --- Model RPC Handler
@@ -93,6 +95,17 @@ async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
 			};
 			res_tx.send(ModelRpcReply::RunLatestForBench(reply));
 		}
+		ModelRpcCmd::RunModelInfo {
+			space_id,
+			run_id,
+			res_tx,
+		} => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => load_run_model_info(mm, space_id, run_id).await,
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::RunModelInfo(reply));
+		}
 		ModelRpcCmd::RunRawResponses {
 			space_id,
 			run_id,
@@ -145,6 +158,33 @@ async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
 			res_tx.send(ModelRpcReply::AgentUpdateMainTmpl(reply));
 		}
 	}
+}
+
+async fn load_run_model_info(mm: &ModelManager, space_id: Id, run_id: Id) -> ModelRpcResult<Option<RunModelInfo>> {
+	let Some((resolved_model, response_model)) = RunBmc::model_names(mm, space_id, run_id).await.map_err(map_model_err)?
+	else {
+		return Ok(None);
+	};
+	let rates = match resolved_model.as_deref() {
+		Some(model) => run_model_rates(model).await,
+		None => None,
+	};
+	Ok(Some(RunModelInfo {
+		resolved_model,
+		response_model,
+		rates,
+	}))
+}
+
+async fn run_model_rates(model: &str) -> Option<RunModelRates> {
+	static CLIENT: LazyLock<Option<genai::Client>> = LazyLock::new(|| genai::Client::new().ok());
+
+	let target = CLIENT.as_ref()?.resolve_service_target(model).await.ok()?;
+	let pricing = aicost::model_pricing(&target.model)?;
+	Some(RunModelRates {
+		input_per_million: pricing.prices.input_normal,
+		output_per_million: pricing.prices.output_normal,
+	})
 }
 
 async fn load_workspace_catalog(mm: &ModelManager) -> ModelRpcResult<Vec<WorkspaceCatalogEntry>> {

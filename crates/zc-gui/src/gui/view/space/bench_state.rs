@@ -3,7 +3,7 @@ use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task};
 use std::time::Duration;
 use tokio::runtime::Handle;
 use zc_core::model::{Bench, EpochUs, Id, Run};
-use zc_router::{RouterClient, RunRawResponse};
+use zc_router::{RouterClient, RunModelInfo, RunRawResponse};
 
 const RUN_METRICS_INTERVAL: Duration = Duration::from_millis(200);
 
@@ -14,6 +14,8 @@ pub(super) struct BenchState {
 	benches: Vec<Bench>,
 	selected: Option<Id>,
 	run: Option<Run>,
+	run_model_info: Option<RunModelInfo>,
+	run_model_task: Option<Task<()>>,
 	raw_responses: Vec<RunRawResponse>,
 	raw_response_task: Option<Task<()>>,
 	run_metrics_tick: Option<Task<()>>,
@@ -50,6 +52,8 @@ impl BenchState {
 			benches: Vec::new(),
 			selected: None,
 			run: None,
+			run_model_info: None,
+			run_model_task: None,
 			raw_responses: Vec::new(),
 			raw_response_task: None,
 			run_metrics_tick: None,
@@ -87,6 +91,7 @@ impl BenchState {
 			cx.emit(BenchStateEvent::WorkspaceDisconnected);
 		}
 		self.connected = false;
+		self.run_model_task = None;
 		self.clear_raw_responses();
 		self.run_metrics_tick = None;
 		self.catalog = Refresh::default();
@@ -178,6 +183,10 @@ impl BenchState {
 		self.run.as_ref()
 	}
 
+	pub(super) fn run_model_info(&self) -> Option<&RunModelInfo> {
+		self.run_model_info.as_ref()
+	}
+
 	pub(super) fn raw_responses(&self) -> &[RunRawResponse] {
 		&self.raw_responses
 	}
@@ -253,6 +262,8 @@ impl BenchState {
 		}
 		self.selected = selected;
 		self.run = None;
+		self.run_model_info = None;
+		self.run_model_task = None;
 		self.clear_raw_responses();
 		self.run_metrics_tick = None;
 		self.latest = Refresh::default();
@@ -324,9 +335,12 @@ impl BenchState {
 						this.latest.error = None;
 						this.sync_run_metrics_tick(cx);
 						if changed {
+							this.run_model_info = None;
+							this.run_model_task = None;
 							cx.emit(BenchStateEvent::DisplayedRunChanged);
 						}
 						if !dirty {
+							this.refresh_run_model_info(cx);
 							this.refresh_raw_responses(cx);
 						}
 					}
@@ -339,6 +353,30 @@ impl BenchState {
 			});
 		}));
 		cx.notify();
+	}
+
+	fn refresh_run_model_info(&mut self, cx: &mut Context<Self>) {
+		let Some(run_id) = self.run.as_ref().map(|run| run.id) else {
+			return;
+		};
+		let Some(reply) = self.fmc.read(cx).model_info(run_id, cx) else {
+			return;
+		};
+		self.run_model_task = Some(cx.spawn(async move |state, cx| {
+			let reply = reply.await;
+			let _ = state.update(cx, |this, cx| {
+				if !this.connected || !this.run.as_ref().is_some_and(|run| run.id == run_id) {
+					return;
+				}
+				this.run_model_task = None;
+				if let Ok(info) = reply
+					&& this.run_model_info != info
+				{
+					this.run_model_info = info;
+					cx.notify();
+				}
+			});
+		}));
 	}
 
 	fn clear_raw_responses(&mut self) {

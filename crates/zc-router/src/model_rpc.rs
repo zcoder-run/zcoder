@@ -44,6 +44,9 @@ pub enum ModelRpcReq {
 		agent_id: Id,
 		main_tmpl: String,
 	},
+	RunModelInfo {
+		run_id: Id,
+	},
 }
 
 impl ModelRpcReq {
@@ -83,6 +86,11 @@ impl ModelRpcReq {
 				space_id,
 				agent_id,
 				main_tmpl,
+				res_tx,
+			},
+			ModelRpcReq::RunModelInfo { run_id } => ModelRpcCmd::RunModelInfo {
+				space_id,
+				run_id,
 				res_tx,
 			},
 		}
@@ -173,6 +181,12 @@ pub enum ModelRpcCmd {
 		main_tmpl: String,
 		res_tx: OnceTx<ModelRpcReply>,
 	},
+
+	RunModelInfo {
+		space_id: Option<Id>,
+		run_id: Id,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
 }
 
 /// Reply payload returned for a [`ModelRpcCmd`].
@@ -197,6 +211,20 @@ pub enum ModelRpcReply {
 	AgentListVisible(ModelRpcResult<Vec<AgentSummary>>),
 	AgentGetVisible(ModelRpcResult<Option<Agent>>),
 	AgentUpdateMainTmpl(ModelRpcResult<Option<Agent>>),
+	RunModelInfo(ModelRpcResult<Option<RunModelInfo>>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunModelInfo {
+	pub resolved_model: Option<String>,
+	pub response_model: Option<String>,
+	pub rates: Option<RunModelRates>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RunModelRates {
+	pub input_per_million: f64,
+	pub output_per_million: f64,
 }
 
 /// Raw model response text and its original call sequence within a run.
@@ -334,6 +362,15 @@ pub async fn run_latest_for_bench(client: &RouterClient, bench_id: Id) -> ModelR
 	match request(client, ModelRpcReq::RunLatestForBench { bench_id }, res_tx, res_rx).await? {
 		ModelRpcReply::RunLatestForBench(reply) => reply,
 		_ => Err(ModelRpcError::custom("unexpected reply for run_latest_for_bench")),
+	}
+}
+
+/// Reads the model names and rates for a run in the attached workspace.
+pub async fn run_model_info(client: &RouterClient, run_id: Id) -> ModelRpcResult<Option<RunModelInfo>> {
+	let (res_tx, res_rx) = new_once("model_rpc_run_model_info");
+	match request(client, ModelRpcReq::RunModelInfo { run_id }, res_tx, res_rx).await? {
+		ModelRpcReply::RunModelInfo(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for run_model_info")),
 	}
 }
 
