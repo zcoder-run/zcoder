@@ -66,6 +66,16 @@ mod tests {
 	}
 
 	#[test]
+	fn test_selected_icon_tab_is_black_on_white_in_both_modes() {
+		for mode in [ThemeMode::Dark, ThemeMode::Light] {
+			let colors = ThemeColors::from_scheme(&ColorScheme::for_mode(mode));
+
+			assert_eq!(colors.base.bkg_icon_tab_selected, oklch(1., 0., 0.));
+			assert_eq!(colors.base.ico_tab_selected, oklch(0., 0., 0.));
+		}
+	}
+
+	#[test]
 	fn test_dark_sidebar_uses_a_darker_ramp_for_surface_and_row_states() {
 		let scheme = ColorScheme::for_mode(ThemeMode::Dark);
 		let sidebar = ThemeColors::from_scheme(&scheme).side_bar;

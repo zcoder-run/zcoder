@@ -1,8 +1,8 @@
 use super::bench_state::BenchState;
 use crate::gui::assets::AppIcon;
-use crate::gui::comp::Bico;
+use crate::gui::comp::{Bico, Pill};
 use gpui::{
-	App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Window, div,
+	App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Svg, Window, div,
 	rems,
 };
 use gpui_component::scroll::ScrollableElement as _;
@@ -40,11 +40,10 @@ impl RunPopupView {
 /// Shared controls for the run status row and popup toolbar.
 impl RunPopupTab {
 	pub(super) fn button(self, selected: bool, available: bool, app: &App) -> Bico {
-		let (id, tooltip, icon) = match self {
-			Self::Prompt => ("show-run-prompt", "Show submitted prompt", AppIcon::run_prompt()),
-			Self::Response => ("show-run-responses", "Show raw responses", AppIcon::run_response()),
-		};
-		Bico::svg(id, icon, selected, app).tooltip(tooltip).disabled(!available)
+		let (id, _, tooltip, icon) = self.control();
+		Bico::svg(id, icon, selected, app)
+			.tooltip(tooltip)
+			.disabled(!available)
 	}
 
 	pub(super) fn is_available(self, state: &BenchState) -> bool {
@@ -105,14 +104,14 @@ impl RunPopupView {
 			// -- Layout
 			.flex()
 			.flex_none()
-			.h(rems(Bico::SIZE_REM))
+			.h(rems(Pill::HEIGHT_REM))
 			.items_center()
 			.gap_1()
 			.pr(rems(Bico::SIZE_REM + 0.3))
 			// -- Content
 			.children([RunPopupTab::Prompt, RunPopupTab::Response].map(|tab| {
 				let selected = self.tab == tab;
-				tab.button(selected, selected || (current_run && tab.is_available(state)), cx)
+				tab.pill(selected, selected || (current_run && tab.is_available(state)))
 					.on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)))
 			}))
 	}
@@ -129,6 +128,35 @@ impl RunPopupView {
 			self.tab = tab;
 			self.text = text;
 			cx.notify();
+		}
+	}
+}
+
+/// Control presentation.
+impl RunPopupTab {
+	fn pill(self, selected: bool, available: bool) -> Pill {
+		let (id, label, tooltip, icon) = self.control();
+		Pill::new(id, selected)
+			.with_icon(icon)
+			.with_label(label)
+			.tooltip(tooltip)
+			.disabled(!available)
+	}
+
+	fn control(self) -> (&'static str, &'static str, &'static str, Svg) {
+		match self {
+			Self::Prompt => (
+				"show-run-prompt",
+				"prompt",
+				"Show submitted prompt",
+				AppIcon::run_prompt(),
+			),
+			Self::Response => (
+				"show-run-responses",
+				"response",
+				"Show raw responses",
+				AppIcon::run_response(),
+			),
 		}
 	}
 }

@@ -1,4 +1,5 @@
 use super::ico::Ico;
+use crate::gui::theme::ThemeColors;
 use gpui::{
 	App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString,
 	Styled, Svg, Window, div, rems,
@@ -32,6 +33,29 @@ impl Bico {
 			disabled: false,
 		}
 	}
+
+	pub(in crate::gui) fn svg_tab(id: impl Into<ElementId>, icon: Svg, selected: bool, app: &App) -> Self {
+		if !selected {
+			return Self::svg(id, icon, false, app);
+		}
+
+		let colors = &app.global::<ThemeColors>().base;
+		// Paint the selected surface inside the ghost button so its hover fill stays behind it.
+		let face = div()
+			.size(rems(Self::SIZE_REM))
+			.flex_none()
+			.flex()
+			.items_center()
+			.justify_center()
+			.rounded_md()
+			.bg(colors.bkg_icon_tab_selected)
+			.child(Ico::new(icon, colors.ico_tab_selected));
+		Self {
+			button: icon_button(id).child(face),
+			selected,
+			disabled: false,
+		}
+	}
 }
 
 /// Button behavior.
@@ -57,15 +81,14 @@ impl Bico {
 impl RenderOnce for Bico {
 	fn render(self, _win: &mut Window, app: &mut App) -> impl IntoElement {
 		let foreground = app.theme().foreground;
-		let selection = foreground.opacity(if self.selected { 0.14 } else { 0.0 });
-		let highlight = foreground.opacity(0.18);
+		let selection_opacity = if self.selected { 0.14 } else { 0.0 };
 		div()
 			.group("bico")
 			.relative()
 			.flex_none()
 			.size(rems(Self::SIZE_REM))
 			.rounded_md()
-			.bg(selection)
+			.bg(foreground.opacity(selection_opacity))
 			.child(self.button)
 			.children((!self.disabled).then(|| {
 				div()
@@ -73,7 +96,7 @@ impl RenderOnce for Bico {
 					.inset_0()
 					.rounded_md()
 					.cursor_pointer()
-					.group_hover("bico", |style| style.bg(highlight))
+					.group_hover("bico", |style| style.bg(foreground.opacity(0.18)))
 			}))
 	}
 }

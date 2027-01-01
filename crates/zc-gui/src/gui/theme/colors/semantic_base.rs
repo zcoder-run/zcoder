@@ -39,6 +39,8 @@ pub(in crate::gui) struct BaseColors {
 	pub ico_default: Hsla,
 	pub ico_active: Hsla,
 	pub ico_disabled: Hsla,
+	pub bkg_icon_tab_selected: Hsla,
+	pub ico_tab_selected: Hsla,
 }
 
 /// Scheme mapping
@@ -76,6 +78,8 @@ impl BaseColors {
 			ico_default: s.dl(s.chrome.s050(), s.chrome.s950()),
 			ico_active: s.dl(s.prime.s200(), s.prime.s900()),
 			ico_disabled: s.chrome.s500(),
+			bkg_icon_tab_selected: oklch(1., 0., 0.),
+			ico_tab_selected: window_black,
 		}
 	}
 }
