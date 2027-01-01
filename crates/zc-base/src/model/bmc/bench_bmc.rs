@@ -113,14 +113,20 @@ mod tests {
 		let other_id = SpaceBmc::get_or_create_by_dir(&mm, "/tmp/zc-test-bench-numbered-other", None).await?;
 
 		// -- Exec
-		let (a, b) = try_join!(BenchBmc::create_numbered(&mm, space_id), BenchBmc::create_numbered(&mm, space_id))?;
+		let (a, b) = try_join!(
+			BenchBmc::create_numbered(&mm, space_id),
+			BenchBmc::create_numbered(&mm, space_id)
+		)?;
 		let other = BenchBmc::create_numbered(&mm, other_id).await?;
 		let active = BenchBmc::list_active(&mm, space_id).await?;
 
 		// -- Check
 		assert_ne!(a.id, b.id);
 		assert_eq!(other.name, "bench 1");
-		assert_eq!(active.iter().map(|bench| bench.name.as_str()).collect::<Vec<_>>(), ["default", "bench 1", "bench 2"]);
+		assert_eq!(
+			active.iter().map(|bench| bench.name.as_str()).collect::<Vec<_>>(),
+			["default", "bench 1", "bench 2"]
+		);
 		assert!(active.iter().all(|bench| bench.space_id == space_id));
 		Ok(())
 	}

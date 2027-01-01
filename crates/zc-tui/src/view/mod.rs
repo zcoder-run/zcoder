@@ -1,7 +1,7 @@
 // region:    --- Modules
 
-mod comp;
 mod answer_view;
+mod comp;
 mod footer_view;
 mod main_view;
 mod prompter;

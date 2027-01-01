@@ -1,4 +1,6 @@
-use crate::model::{AgentBmc, AixcBmc, BenchBmc, Id, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager};
+use crate::model::{
+	AgentBmc, AixcBmc, BenchBmc, Id, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager,
+};
 use genai::chat::MessageContent;
 use serde_json::{Map, Value};
 use std::sync::LazyLock;
@@ -227,7 +229,11 @@ async fn load_run_ai_prompts(mm: &ModelManager, space_id: Id, run_id: Id) -> Mod
 }
 
 fn decode_ai_prompt(run_id: Id, call_number: i64, json: &str) -> ModelRpcResult<RunAiPrompt> {
-	let invalid = || ModelRpcError::custom(format!("Cannot decode stored AI prompt for run {run_id}, call {call_number}"));
+	let invalid = || {
+		ModelRpcError::custom(format!(
+			"Cannot decode stored AI prompt for run {run_id}, call {call_number}"
+		))
+	};
 
 	// Decode the stored request envelope without dropping fields unknown to the current client library.
 	let mut request: Map<String, Value> = serde_json::from_str(json).map_err(|_| invalid())?;
@@ -274,7 +280,8 @@ fn project_ai_prompt_fields(fields: Map<String, Value>) -> Option<Vec<RunAiPromp
 }
 
 async fn load_run_model_info(mm: &ModelManager, space_id: Id, run_id: Id) -> ModelRpcResult<Option<RunModelInfo>> {
-	let Some((resolved_model, response_model)) = RunBmc::model_names(mm, space_id, run_id).await.map_err(map_model_err)?
+	let Some((resolved_model, response_model)) =
+		RunBmc::model_names(mm, space_id, run_id).await.map_err(map_model_err)?
 	else {
 		return Ok(None);
 	};
@@ -363,9 +370,17 @@ mod tests {
 		// -- Check
 		assert_eq!(prompt.call_number, 4);
 		assert_eq!(prompt.messages.len(), 2);
-		for (original, message) in stored["messages"].as_array().ok_or("Should have stored messages")?.iter().zip(&prompt.messages) {
+		for (original, message) in stored["messages"]
+			.as_array()
+			.ok_or("Should have stored messages")?
+			.iter()
+			.zip(&prompt.messages)
+		{
 			assert_eq!(original["role"].as_str(), Some(message.role.as_str()));
-			assert_eq!(serde_json::from_str::<Value>(&message.content_json)?, original["content"]);
+			assert_eq!(
+				serde_json::from_str::<Value>(&message.content_json)?,
+				original["content"]
+			);
 		}
 		assert_eq!(prompt.messages[0].text.as_deref(), Some(text));
 		assert!(prompt.messages[0].message_fields.iter().any(|field| field.name == "metadata"));
@@ -386,7 +401,10 @@ mod tests {
 		let private_text = "private prompt text";
 
 		// -- Exec & Check
-		for body in [private_text.to_string(), json!({"messages": [{"content": private_text}]}).to_string()] {
+		for body in [
+			private_text.to_string(),
+			json!({"messages": [{"content": private_text}]}).to_string(),
+		] {
 			let Err(err) = decode_ai_prompt(run_id, 7, &body) else {
 				return Err("Should reject the malformed request".into());
 			};

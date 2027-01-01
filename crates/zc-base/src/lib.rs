@@ -37,10 +37,7 @@ pub struct ZcBaseConfig {
 impl Default for ZcBaseConfig {
 	fn default() -> Self {
 		let space_dir = simple_fs::current_dir().unwrap_or_else(|_| SPath::from("."));
-		Self {
-			space_dir,
-			model: None,
-		}
+		Self { space_dir, model: None }
 	}
 }
 

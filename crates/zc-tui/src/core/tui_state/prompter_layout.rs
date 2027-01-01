@@ -23,14 +23,20 @@ pub fn wrap_rows(text: &str, width: u16) -> Vec<VisualRow> {
 		for (idx, grapheme) in line.grapheme_indices(true) {
 			let w = UnicodeWidthStr::width(grapheme);
 			if col + w > width && col > 0 {
-				rows.push(VisualRow { start: row_start, end: line_start + idx });
+				rows.push(VisualRow {
+					start: row_start,
+					end: line_start + idx,
+				});
 				row_start = line_start + idx;
 				col = 0;
 			}
 			col += w;
 		}
 
-		rows.push(VisualRow { start: row_start, end: line_end });
+		rows.push(VisualRow {
+			start: row_start,
+			end: line_end,
+		});
 		line_start = line_end + 1;
 	}
 
@@ -79,7 +85,10 @@ pub fn offset_for_row_col(text: &str, rows: &[VisualRow], row: usize, col: u16) 
 		best = r.start + idx + grapheme.len();
 	}
 
-	if soft && best == r.end && let Some((idx, _)) = line.grapheme_indices(true).next_back() {
+	if soft
+		&& best == r.end
+		&& let Some((idx, _)) = line.grapheme_indices(true).next_back()
+	{
 		best = r.start + idx;
 	}
 

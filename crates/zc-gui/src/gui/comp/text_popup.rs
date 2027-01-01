@@ -1,7 +1,7 @@
 use super::Bico;
 use gpui::{
-	AnyView, App, Context, FocusHandle, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
-	Styled, WeakFocusHandle, Window, actions, deferred, div, px, relative, rems,
+	AnyView, App, Context, FocusHandle, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, Styled,
+	WeakFocusHandle, Window, actions, deferred, div, px, relative, rems,
 };
 use gpui_component::ActiveTheme as _;
 

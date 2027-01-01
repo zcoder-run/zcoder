@@ -1,4 +1,5 @@
-use super::{ColorScheme, semantic_base::BaseColors};
+use super::ColorScheme;
+use super::semantic_base::BaseColors;
 use crate::gui::support::color::oklch;
 use gpui::Hsla;
 

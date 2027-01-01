@@ -1,4 +1,6 @@
-use gpui::{App, InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, Styled, Window, deferred, div};
+use gpui::{
+	App, InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, Styled, Window, deferred, div,
+};
 
 /// Overlays a centered popup below an anchor in a relatively positioned parent.
 pub(in crate::gui) fn popup(

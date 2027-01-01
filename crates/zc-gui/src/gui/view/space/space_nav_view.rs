@@ -1,5 +1,5 @@
-use super::bench_state::BenchState;
 use super::super::title_view::workspace_header_height;
+use super::bench_state::BenchState;
 use crate::gui::comp::Bico;
 use crate::gui::theme::ThemeColors;
 use gpui::{
@@ -77,10 +77,10 @@ impl SpaceNavView {
 			.tooltip("Create bench");
 		let button = button.disabled(!state.can_create_bench());
 		let button = button
-				// -- Behavior
-				.on_click(cx.listener(|this, _, _, cx| {
-					this.benches.update(cx, BenchState::create_bench);
-				}));
+			// -- Behavior
+			.on_click(cx.listener(|this, _, _, cx| {
+				this.benches.update(cx, BenchState::create_bench);
+			}));
 		div()
 			// -- Layout
 			.h(workspace_header_height(cx))

@@ -20,7 +20,9 @@ impl AgentFmc {
 /// Workspace RPCs.
 impl AgentFmc {
 	pub(in crate::gui) fn list(&self, app: &App) -> Task<Result<Vec<AgentSummary>, String>> {
-		self.request(app, "Loading agents timed out.", async |client| agent_list_visible(&client).await)
+		self.request(app, "Loading agents timed out.", async |client| {
+			agent_list_visible(&client).await
+		})
 	}
 
 	pub(in crate::gui) fn get(&self, id: Id, app: &App) -> Task<Result<Option<Agent>, String>> {
@@ -30,9 +32,11 @@ impl AgentFmc {
 	}
 
 	pub(in crate::gui) fn save(&self, id: Id, draft: String, app: &App) -> Task<Result<Option<Agent>, String>> {
-		self.request(app, "Save timed out. The template may already have been saved.", async move |client| {
-			agent_update_main_tmpl(&client, id, draft).await
-		})
+		self.request(
+			app,
+			"Save timed out. The template may already have been saved.",
+			async move |client| agent_update_main_tmpl(&client, id, draft).await,
+		)
 	}
 }
 
@@ -47,9 +51,9 @@ impl AgentFmc {
 		Fut: Future<Output = ModelRpcResult<T>> + Send + 'static,
 	{
 		let client = self.client.clone();
-		let job = self.runtime.spawn(async move {
-			tokio::time::timeout(Duration::from_secs(5), rpc(client)).await
-		});
+		let job = self
+			.runtime
+			.spawn(async move { tokio::time::timeout(Duration::from_secs(5), rpc(client)).await });
 		app.background_spawn(async move {
 			match job.await {
 				Ok(Ok(reply)) => reply.map_err(|err| err.to_string()),

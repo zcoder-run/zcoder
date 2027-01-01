@@ -64,13 +64,24 @@ async fn test_model_run_bmc_update_preserves_omitted_payloads_and_publishes_scop
 		RunBmc::update(
 			&mm,
 			id,
-			RunForUpdate { answer: Some("Final answer".into()), ..Default::default() },
+			RunForUpdate {
+				answer: Some("Final answer".into()),
+				..Default::default()
+			},
 		)
 		.await?,
 		1
 	);
 	assert_eq!(
-		RunBmc::update(&mm, id, RunForUpdate { error: Some("Run error".into()), ..Default::default() }).await?,
+		RunBmc::update(
+			&mm,
+			id,
+			RunForUpdate {
+				error: Some("Run error".into()),
+				..Default::default()
+			}
+		)
+		.await?,
 		1
 	);
 	let answer_uc_id: Id = mm
@@ -81,7 +92,15 @@ async fn test_model_run_bmc_update_preserves_omitted_payloads_and_publishes_scop
 		.db()
 		.exec_returning_as("SELECT error_uc_id FROM run WHERE id = ?1", [id])
 		.await?;
-	RunBmc::update(&mm, id, RunForUpdate { total_cost: Some(1.0), ..Default::default() }).await?;
+	RunBmc::update(
+		&mm,
+		id,
+		RunForUpdate {
+			total_cost: Some(1.0),
+			..Default::default()
+		},
+	)
+	.await?;
 	let run = RunBmc::get(&mm, id).await?;
 
 	// -- Check
@@ -102,7 +121,13 @@ async fn test_model_run_bmc_update_preserves_omitted_payloads_and_publishes_scop
 		]
 	);
 	for event in matching {
-		assert_eq!(event.rel_ids, RelIds { run_id: None, space_id: Some(space_id) });
+		assert_eq!(
+			event.rel_ids,
+			RelIds {
+				run_id: None,
+				space_id: Some(space_id)
+			}
+		);
 		assert_eq!(event.bench_id, Some(bench_id));
 	}
 	Ok(())
@@ -115,12 +140,19 @@ async fn test_model_run_bmc_shares_payloads_across_runs_and_retains_them_on_dele
 	let text = "Shared run payload";
 	let first = RunBmc::create(
 		&mm,
-		RunForCreate { prompt: Some(text.into()), answer: Some(text.into()), ..run_create_fixture(&mm).await? },
+		RunForCreate {
+			prompt: Some(text.into()),
+			answer: Some(text.into()),
+			..run_create_fixture(&mm).await?
+		},
 	)
 	.await?;
 	let second = RunBmc::create(
 		&mm,
-		RunForCreate { prompt: Some(text.into()), ..run_create_fixture(&mm).await? },
+		RunForCreate {
+			prompt: Some(text.into()),
+			..run_create_fixture(&mm).await?
+		},
 	)
 	.await?;
 
@@ -136,7 +168,10 @@ async fn test_model_run_bmc_shares_payloads_across_runs_and_retains_them_on_dele
 	mm.db().exec("DELETE FROM run WHERE id = ?1", [first]).await?;
 	let delete_payload = mm
 		.db()
-		.exec("DELETE FROM ucontent WHERE id = (SELECT prompt_uc_id FROM run WHERE id = ?1)", [second])
+		.exec(
+			"DELETE FROM ucontent WHERE id = (SELECT prompt_uc_id FROM run WHERE id = ?1)",
+			[second],
+		)
 		.await;
 
 	// -- Check
@@ -144,7 +179,10 @@ async fn test_model_run_bmc_shares_payloads_across_runs_and_retains_them_on_dele
 	assert!(delete_payload.is_err());
 	assert!(RunBmc::get(&mm, first).await.is_err());
 	assert_eq!(RunBmc::get(&mm, second).await?.prompt.as_deref(), Some(text));
-	assert_eq!(mm.db().exec_returning_num("SELECT COUNT(*) FROM ucontent", []).await?, 1);
+	assert_eq!(
+		mm.db().exec_returning_num("SELECT COUNT(*) FROM ucontent", []).await?,
+		1
+	);
 	Ok(())
 }
 
@@ -162,7 +200,10 @@ async fn test_model_run_bmc_update_empty_and_missing_do_not_write_or_publish() -
 	let missing_count = RunBmc::update(
 		&mm,
 		missing_id,
-		RunForUpdate { error: Some("Must not persist".into()), ..Default::default() },
+		RunForUpdate {
+			error: Some("Must not persist".into()),
+			..Default::default()
+		},
 	)
 	.await?;
 
@@ -171,7 +212,10 @@ async fn test_model_run_bmc_update_empty_and_missing_do_not_write_or_publish() -
 	assert_eq!(missing_count, 0);
 	let mtime: i64 = mm.db().exec_returning_as("SELECT mtime FROM run WHERE id = ?1", [id]).await?;
 	assert_eq!(mtime, 0);
-	assert_eq!(mm.db().exec_returning_num("SELECT COUNT(*) FROM ucontent", []).await?, 0);
+	assert_eq!(
+		mm.db().exec_returning_num("SELECT COUNT(*) FROM ucontent", []).await?,
+		0
+	);
 	assert!(take_events(&mut events, &[id, missing_id])?.is_empty());
 	Ok(())
 }
@@ -194,13 +238,23 @@ async fn test_model_run_bmc_update_rolls_back_payload_when_run_write_fails() -> 
 		.await?;
 
 	// -- Exec
-	let result = RunBmc::update(&mm, id, RunForUpdate { error: Some("Uncommitted error".into()), ..Default::default() })
-		.await;
+	let result = RunBmc::update(
+		&mm,
+		id,
+		RunForUpdate {
+			error: Some("Uncommitted error".into()),
+			..Default::default()
+		},
+	)
+	.await;
 
 	// -- Check
 	assert!(result.is_err());
 	assert_eq!(RunBmc::get(&mm, id).await?.error, None);
-	assert_eq!(mm.db().exec_returning_num("SELECT COUNT(*) FROM ucontent", []).await?, 0);
+	assert_eq!(
+		mm.db().exec_returning_num("SELECT COUNT(*) FROM ucontent", []).await?,
+		0
+	);
 	assert!(take_events(&mut events, &[id])?.is_empty());
 	Ok(())
 }
@@ -211,7 +265,10 @@ async fn test_model_run_bmc_list_orders_and_limits_hydrated_runs() -> Result<()>
 	let mm = ModelManager::new()?;
 	let text_id = RunBmc::create(
 		&mm,
-		RunForCreate { prompt: Some("List payload".into()), ..run_create_fixture(&mm).await? },
+		RunForCreate {
+			prompt: Some("List payload".into()),
+			..run_create_fixture(&mm).await?
+		},
 	)
 	.await?;
 	let empty_id = RunBmc::create(&mm, run_create_fixture(&mm).await?).await?;
@@ -230,8 +287,14 @@ async fn test_model_run_bmc_list_orders_and_limits_hydrated_runs() -> Result<()>
 	assert_eq!(all.iter().map(|run| run.id).collect::<Vec<_>>(), [first, second]);
 	assert_eq!(limited.iter().map(|run| run.id).collect::<Vec<_>>(), [first]);
 	assert!(zero.is_empty());
-	let text_run = all.iter().find(|run| run.id == text_id).ok_or("Should list the run with text")?;
-	let empty_run = all.iter().find(|run| run.id == empty_id).ok_or("Should list the run without text")?;
+	let text_run = all
+		.iter()
+		.find(|run| run.id == text_id)
+		.ok_or("Should list the run with text")?;
+	let empty_run = all
+		.iter()
+		.find(|run| run.id == empty_id)
+		.ok_or("Should list the run without text")?;
 	assert_eq!(text_run.prompt.as_deref(), Some("List payload"));
 	assert_eq!(empty_run.prompt, None);
 	Ok(())
@@ -254,9 +317,24 @@ async fn test_model_run_bmc_latest_for_bench_and_archived_ownership() -> Result<
 	let replacement = SpaceBmc::archive_default_bench(&mm, space_id).await?;
 
 	// -- Exec
-	let mismatched = RunBmc::create(&mm, RunForCreate { space_id: other_space, ..fixture.clone() }).await;
+	let mismatched = RunBmc::create(
+		&mm,
+		RunForCreate {
+			space_id: other_space,
+			..fixture.clone()
+		},
+	)
+	.await;
 	let archived = RunBmc::create(&mm, fixture).await;
-	RunBmc::update(&mm, first, RunForUpdate { answer: Some("Edited older run".into()), ..Default::default() }).await?;
+	RunBmc::update(
+		&mm,
+		first,
+		RunForUpdate {
+			answer: Some("Edited older run".into()),
+			..Default::default()
+		},
+	)
+	.await?;
 	let latest = RunBmc::latest_for_bench(&mm, space_id, bench_id).await?;
 
 	// -- Check
@@ -264,7 +342,11 @@ async fn test_model_run_bmc_latest_for_bench_and_archived_ownership() -> Result<
 	assert!(archived.is_err());
 	assert_eq!(latest.ok_or("Should find the latest archived-bench run")?.id, second);
 	assert!(RunBmc::latest_for_bench(&mm, other_space, bench_id).await?.is_none());
-	assert!(RunBmc::latest_for_bench(&mm, space_id, replacement.new_default_bench_id).await?.is_none());
+	assert!(
+		RunBmc::latest_for_bench(&mm, space_id, replacement.new_default_bench_id)
+			.await?
+			.is_none()
+	);
 	Ok(())
 }
 
@@ -277,22 +359,34 @@ async fn test_model_run_bmc_tab_reads_preserve_text_and_scope() -> Result<()> {
 	let prompt = "  user prompt\n";
 	let id = RunBmc::create(
 		&mm,
-		RunForCreate { prompt: Some(prompt.into()), answer: Some(" \n\t".into()), ..fixture },
+		RunForCreate {
+			prompt: Some(prompt.into()),
+			answer: Some(" \n\t".into()),
+			..fixture
+		},
 	)
 	.await?;
 
 	// -- Exec
-	let initial = RunBmc::tab_availability(&mm, space_id, id).await?.ok_or("Should find run metadata")?;
+	let initial = RunBmc::tab_availability(&mm, space_id, id)
+		.await?
+		.ok_or("Should find run metadata")?;
 	let stored_prompt = RunBmc::user_prompt(&mm, space_id, id).await?;
 	let blank_response = RunBmc::user_response(&mm, space_id, id).await?;
 	let answer = "\nprocessed response \t";
 	RunBmc::update(
 		&mm,
 		id,
-		RunForUpdate { answer: Some(answer.into()), end: Some(zc_core::model::EpochUs::now()), ..Default::default() },
+		RunForUpdate {
+			answer: Some(answer.into()),
+			end: Some(zc_core::model::EpochUs::now()),
+			..Default::default()
+		},
 	)
 	.await?;
-	let finished = RunBmc::tab_availability(&mm, space_id, id).await?.ok_or("Should find run metadata")?;
+	let finished = RunBmc::tab_availability(&mm, space_id, id)
+		.await?
+		.ok_or("Should find run metadata")?;
 
 	// -- Check
 	assert!(initial.user_prompt && initial.user_response);

@@ -3,7 +3,8 @@ use crate::model::{AgentBmc, ModelManager, get_model_manager};
 
 pub(crate) fn seed_bundled_agents() -> Result<()> {
 	let mm = get_model_manager().map_err(|err| format!("Cannot initialize the model for bundled agents: {err}"))?;
-	let paths = zc_asset::list_asset_paths("agents/").map_err(|err| format!("Cannot list bundled agent assets: {err}"))?;
+	let paths =
+		zc_asset::list_asset_paths("agents/").map_err(|err| format!("Cannot list bundled agent assets: {err}"))?;
 	seed_agents(mm, &paths, zc_asset::extract_asset_str)
 }
 

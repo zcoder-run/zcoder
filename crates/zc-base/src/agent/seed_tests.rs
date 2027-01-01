@@ -31,9 +31,13 @@ async fn test_agent_seed_agents_bundled_maestro_repeat() -> Result<()> {
 
 	// -- Exec
 	seed_agents(&mm, &paths, zc_asset::extract_asset_str)?;
-	let before = AgentBmc::get_by_name(&mm, "maestro", None).await?.ok_or("Expected seeded Maestro")?;
+	let before = AgentBmc::get_by_name(&mm, "maestro", None)
+		.await?
+		.ok_or("Expected seeded Maestro")?;
 	seed_agents(&mm, &paths, zc_asset::extract_asset_str)?;
-	let after = AgentBmc::get_by_name(&mm, "maestro", None).await?.ok_or("Expected preserved Maestro")?;
+	let after = AgentBmc::get_by_name(&mm, "maestro", None)
+		.await?
+		.ok_or("Expected preserved Maestro")?;
 
 	// -- Check
 	assert_eq!(before.main_tmpl.as_deref(), Some(template.trim()));
@@ -60,7 +64,9 @@ async fn test_agent_seed_agents_blank_asset_and_existing_null_template() -> Resu
 		_ => Err(zc_asset::Error::AssetNotFound { path: path.to_string() }),
 	})?;
 	let blank = AgentBmc::get_by_name(&mm, "blank", None).await?.ok_or("Expected blank agent")?;
-	let existing = AgentBmc::get_by_name(&mm, "existing", None).await?.ok_or("Expected existing agent")?;
+	let existing = AgentBmc::get_by_name(&mm, "existing", None)
+		.await?
+		.ok_or("Expected existing agent")?;
 
 	// -- Check
 	assert!(blank.main_tmpl.is_none());

@@ -8,15 +8,11 @@ use gpui::{
 	Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
 	Styled, Svg, Window, div, rems,
 };
-
-#[path = "ai_prompt_view.rs"]
-mod ai_prompt_view;
-
-use ai_prompt_view::AiPromptView;
+use zc_core::model::Id;
 
 pub(super) struct RunPopupView {
 	focus: FocusHandle,
-	keyboard_tab: Option<RunPopupTab>,
+	keyboard_control: Option<KeyboardControl>,
 	body_scrollbars: [VerticalScrollbar; RunPopupTab::ORDER.len() + 1],
 
 	// -- States
@@ -26,7 +22,12 @@ pub(super) struct RunPopupView {
 /// Constructor.
 impl RunPopupView {
 	pub(super) fn new(benches: Entity<BenchState>, cx: &mut Context<Self>) -> Self {
-		Self { focus: cx.focus_handle(), keyboard_tab: None, body_scrollbars: Default::default(), benches }
+		Self {
+			focus: cx.focus_handle(),
+			keyboard_control: None,
+			body_scrollbars: Default::default(),
+			benches,
+		}
 	}
 
 	pub(super) fn focus(&self) -> &FocusHandle {
@@ -63,7 +64,27 @@ impl Render for RunPopupView {
 			RunPopupContent::Text(text) => ZcContentView::new(body_id, text.clone())
 				.with_render_mode(ZcContentRenderMode::Mono)
 				.into_any_element(),
-			RunPopupContent::AiPrompts(calls) => AiPromptView::new(calls.clone()).into_any_element(),
+			RunPopupContent::AiPrompts(calls) => {
+				let focused_message = match self.keyboard_control {
+					Some(KeyboardControl::Message(run_id, key)) if Some(run_id) == popup.run_id() => Some(key),
+					_ => None,
+				};
+				let view = cx.entity().downgrade();
+				ZcContentView::from_ai_prompts(
+					body_id,
+					calls.clone(),
+					popup.toggled_messages(),
+					focused_message,
+					move |key, win, app| {
+						let _ = view.update(app, |this, cx| {
+							win.focus(&this.focus, cx);
+							this.keyboard_control = None;
+							this.toggle_message(key, cx);
+						});
+					},
+				)
+				.into_any_element()
+			}
 		});
 		div()
 			// -- Identity
@@ -109,16 +130,15 @@ impl Render for RunPopupView {
 			.track_focus(&self.focus)
 			.on_action(cx.listener(|this, _: &NextControl, _, cx| {
 				cx.stop_propagation();
-				this.move_tab_focus(1, cx);
+				this.move_control_focus(1, cx);
 			}))
 			.on_action(cx.listener(|this, _: &PreviousControl, _, cx| {
 				cx.stop_propagation();
-				this.move_tab_focus(-1, cx);
+				this.move_control_focus(-1, cx);
 			}))
 			.on_action(cx.listener(|this, _: &ActivateControl, _, cx| {
 				cx.stop_propagation();
-				let tab = this.keyboard_tab.or(this.benches.read(cx).run_popup().active()).unwrap_or(RunPopupTab::UserPrompt);
-				this.select_tab(tab, cx);
+				this.activate_control(cx);
 			}))
 	}
 }
@@ -139,10 +159,10 @@ impl RunPopupView {
 			.children(RunPopupTab::ORDER.map(|tab| {
 				tab.pill(popup.active() == Some(tab))
 					.unavailable(popup.is_unavailable(tab))
-					.keyboard_focused(self.keyboard_tab == Some(tab))
+					.keyboard_focused(self.keyboard_control == Some(KeyboardControl::Tab(tab)))
 					.on_click(cx.listener(move |this, _, win, cx| {
 						win.focus(&this.focus, cx);
-						this.keyboard_tab = None;
+						this.keyboard_control = None;
 						this.select_tab(tab, cx);
 					}))
 			}))
@@ -150,15 +170,19 @@ impl RunPopupView {
 
 	fn div_feedback(&self, state: &BenchState) -> Option<impl IntoElement + use<>> {
 		let popup = state.run_popup();
-		let finished = popup.finished(state.run().is_some_and(|run| {
-			run.end.is_some() || run.end_state.is_some() || run.error.is_some()
-		}));
+		let finished = popup.finished(
+			state
+				.run()
+				.is_some_and(|run| run.end.is_some() || run.end_state.is_some() || run.error.is_some()),
+		);
 		let tab_message = popup.feedback().map(|(tab, feedback)| match feedback {
 			RunPopupFeedback::Loading => format!("Loading {}...", tab.label()),
 			RunPopupFeedback::Missing => tab.missing_message(finished).to_owned(),
 			RunPopupFeedback::Error(error) => format!("{}: {error} Select this tab to retry.", tab.label()),
 		});
-		let availability_error = popup.availability_error().map(|error| format!("{error} Select a tab to retry."));
+		let availability_error = popup
+			.availability_error()
+			.map(|error| format!("{error} Select a tab to retry."));
 		let empty = if popup.content().is_none() && tab_message.is_none() && availability_error.is_none() {
 			Some(if popup.checking_availability() {
 				"Checking run details..."
@@ -188,6 +212,12 @@ impl RunPopupView {
 
 // region:    --- Support
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyboardControl {
+	Tab(RunPopupTab),
+	Message(Id, [usize; 2]),
+}
+
 /// Tab selection.
 impl RunPopupView {
 	fn select_tab(&mut self, tab: RunPopupTab, cx: &mut Context<Self>) {
@@ -195,14 +225,49 @@ impl RunPopupView {
 		cx.notify();
 	}
 
-	fn move_tab_focus(&mut self, direction: isize, cx: &mut Context<Self>) {
-		let order = RunPopupTab::ORDER;
-		let current = self.keyboard_tab.or(self.benches.read(cx).run_popup().active());
-		self.keyboard_tab = Some(match current.and_then(|tab| order.iter().position(|&item| item == tab)) {
+	fn move_control_focus(&mut self, direction: isize, cx: &mut Context<Self>) {
+		let popup = self.benches.read(cx).run_popup();
+		let mut order = Vec::from(RunPopupTab::ORDER.map(KeyboardControl::Tab));
+		if let Some(run_id) = popup.run_id()
+			&& let Some(RunPopupContent::AiPrompts(calls)) = popup.content()
+		{
+			for (index, call) in calls.iter().enumerate() {
+				order
+					.extend((0..call.messages.len()).map(|message| KeyboardControl::Message(run_id, [index, message])));
+			}
+		}
+		let current = self
+			.keyboard_control
+			.and_then(|control| order.iter().position(|&item| item == control))
+			.or_else(|| {
+				popup
+					.active()
+					.and_then(|tab| RunPopupTab::ORDER.iter().position(|&item| item == tab))
+			});
+		self.keyboard_control = Some(match current {
 			Some(index) => order[(index as isize + direction).rem_euclid(order.len() as isize) as usize],
-			None if direction < 0 => RunPopupTab::UserResponse,
-			None => RunPopupTab::UserPrompt,
+			None if direction < 0 => order[order.len() - 1],
+			None => order[0],
 		});
+		cx.notify();
+	}
+
+	fn activate_control(&mut self, cx: &mut Context<Self>) {
+		let popup = self.benches.read(cx).run_popup();
+		match self.keyboard_control {
+			Some(KeyboardControl::Message(run_id, key)) if popup.run_id() == Some(run_id) => {
+				self.toggle_message(key, cx);
+			}
+			Some(KeyboardControl::Tab(tab)) => self.select_tab(tab, cx),
+			_ => {
+				let tab = popup.active().unwrap_or(RunPopupTab::UserPrompt);
+				self.select_tab(tab, cx);
+			}
+		}
+	}
+
+	fn toggle_message(&mut self, key: [usize; 2], cx: &mut Context<Self>) {
+		self.benches.update(cx, |state, cx| state.toggle_run_popup_message(key, cx));
 		cx.notify();
 	}
 }

@@ -36,7 +36,6 @@ fn main() -> Result<()> {
 }
 
 async fn run_cli(cli_cmd: CliCmd) -> Result<()> {
-
 	if cli_cmd.base || matches!(cli_cmd.command, Some(SubCmd::Base)) {
 		return base_cmd::run_base_cmd().await;
 	}

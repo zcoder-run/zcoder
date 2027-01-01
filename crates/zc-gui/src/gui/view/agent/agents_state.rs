@@ -148,9 +148,7 @@ impl AgentsState {
 							this.input.update(cx, |input, cx| input.set_value(saved.as_str(), win, cx));
 						}
 						this.saved = Some(saved);
-						if draft_unchanged
-							&& let Some(next) = this.pending_selection.take()
-						{
+						if draft_unchanged && let Some(next) = this.pending_selection.take() {
 							this.load_template(next, win, cx);
 						}
 					}

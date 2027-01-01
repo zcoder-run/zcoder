@@ -1,10 +1,10 @@
+use super::PrompterState;
 use crate::core::sys_state::SysState;
 use crate::core::types::{ScrollIden, ScrollZones};
 use crate::view::tblock::AiWorkInfo;
 use ratatui::layout::Rect;
 use zc_common::clipboard::Clipboard;
 use zc_core::model::Id;
-use super::PrompterState;
 
 pub struct TuiState {
 	prompter: PrompterState,

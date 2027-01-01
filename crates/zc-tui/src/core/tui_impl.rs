@@ -1,6 +1,6 @@
 use super::event::TuiEvent;
-use super::{ping_timer, term_reader, tui_loop};
 use super::term_setup::TermSetup;
+use super::{ping_timer, term_reader, tui_loop};
 use crate::Result;
 use crate::core::model_loop::{run_exec_loop, run_model_loop};
 use zc_common::event_base::new_mpsc_bounded;
@@ -33,15 +33,7 @@ pub async fn start_tui(client: RouterClient, initial_prompt: Option<String>) -> 
 	let ping_tx = ping_timer::start_ping_timer(tui_tx.clone())?;
 
 	// -- Start TUI Loop
-	let res = tui_loop::run_ui_loop(
-		terminal,
-		tui_rx,
-		tui_tx,
-		ping_tx,
-		client,
-		initial_prompt,
-	)
-	.await;
+	let res = tui_loop::run_ui_loop(terminal, tui_rx, tui_tx, ping_tx, client, initial_prompt).await;
 
 	// -- Restore Terminal
 	res

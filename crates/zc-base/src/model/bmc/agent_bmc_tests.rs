@@ -18,7 +18,9 @@ async fn test_model_agent_bmc_get_by_name_exact_scope() -> Result<()> {
 		.ok_or("Expected a new global agent")?;
 
 	// -- Exec
-	let global = AgentBmc::get_by_name(&mm, "maestro", None).await?.ok_or("Expected global agent")?;
+	let global = AgentBmc::get_by_name(&mm, "maestro", None)
+		.await?
+		.ok_or("Expected global agent")?;
 	let first = AgentBmc::get_by_name(&mm, "maestro", Some(first_space))
 		.await?
 		.ok_or("Expected first scoped agent")?;
@@ -79,7 +81,9 @@ async fn test_model_agent_bmc_create_global_if_missing_hashes_trimmed_template()
 	let id = AgentBmc::create_global_if_missing(&mm, "maestro", Some(" \tcafé\n"))
 		.await?
 		.ok_or("Expected a new global agent")?;
-	let agent = AgentBmc::get_by_name(&mm, "maestro", None).await?.ok_or("Expected global agent")?;
+	let agent = AgentBmc::get_by_name(&mm, "maestro", None)
+		.await?
+		.ok_or("Expected global agent")?;
 
 	// -- Check
 	assert_eq!(agent.id, id);
@@ -194,7 +198,9 @@ async fn test_model_agent_bmc_update_main_tmpl_global_save_and_clear() -> Result
 		.await?
 		.ok_or("Expected saved global agent")?;
 	let reseeded = AgentBmc::create_global_if_missing(&mm, "maestro", Some("bundled")).await?;
-	let stored = AgentBmc::get_visible(&mm, space_id, id).await?.ok_or("Expected saved template")?;
+	let stored = AgentBmc::get_visible(&mm, space_id, id)
+		.await?
+		.ok_or("Expected saved template")?;
 	let cleared = AgentBmc::update_main_tmpl(&mm, space_id, id, " \n\t".into())
 		.await?
 		.ok_or("Expected cleared global agent")?;
@@ -205,7 +211,10 @@ async fn test_model_agent_bmc_update_main_tmpl_global_save_and_clear() -> Result
 	assert_eq!(saved.ctime, before.ctime);
 	assert!(saved.mtime.as_i64() > before.mtime.as_i64());
 	assert_eq!(saved.main_tmpl.as_deref(), Some("café\nsecond line"));
-	assert_eq!(saved.main_tmpl_hash_b3.as_deref(), Some(expected_hash.as_bytes().as_slice()));
+	assert_eq!(
+		saved.main_tmpl_hash_b3.as_deref(),
+		Some(expected_hash.as_bytes().as_slice())
+	);
 	assert_eq!(reseeded, None);
 	assert_eq!(stored.main_tmpl, saved.main_tmpl);
 	assert_eq!(stored.main_tmpl_hash_b3, saved.main_tmpl_hash_b3);

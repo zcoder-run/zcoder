@@ -24,13 +24,15 @@ pub enum SubCmd {
 	Base,
 
 	/// Open the desktop app for the current directory
-	#[command(long_about = "Open the desktop app for the current directory. By default, reuse the newest \
+	#[command(
+		long_about = "Open the desktop app for the current directory. By default, reuse the newest \
 		surviving window opened with -n, or the initial window if none remains.\n\n\
 		A fresh launch requires a macOS graphical login session or a usable Linux Wayland or X11 \
 		session. X11 validation requires xdpyinfo. An already running app can be activated even if \
 		the calling terminal has no display.\n\n\
 		Success means the daemon accepted the request, not that a window is visible. Detached GUI \
-		diagnostics are written to app.log in the base data directory.")]
+		diagnostics are written to app.log in the base data directory."
+	)]
 	App {
 		/// Open another window in the running app
 		#[arg(short = 'n', long, conflicts_with = "run")]

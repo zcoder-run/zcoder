@@ -537,7 +537,9 @@ mod uds_tests {
 		// -- Exec
 		let wait = Duration::from_secs(1);
 		let responses = tokio::time::timeout(wait, run_raw_responses(&owner, run_id)).await??;
-		let mut msg = RouterMsg::new(RouterMsgData::ModelRpcReq(crate::ModelRpcReq::RunRawResponses { run_id }));
+		let mut msg = RouterMsg::new(RouterMsgData::ModelRpcReq(crate::ModelRpcReq::RunRawResponses {
+			run_id,
+		}));
 		msg.space_id = owner_space;
 		let (res_tx, res_rx) = new_once("test_raw_responses_attached_workspace");
 		other.register_pending(msg.msg_id, res_tx)?;
@@ -577,7 +579,12 @@ mod uds_tests {
 		}];
 		let stored = expected.clone();
 		tokio::spawn(async move {
-			while let Ok(ModelRpcCmd::RunAiPrompts { space_id, run_id: target, res_tx }) = rpc_rx.recv().await {
+			while let Ok(ModelRpcCmd::RunAiPrompts {
+				space_id,
+				run_id: target,
+				res_tx,
+			}) = rpc_rx.recv().await
+			{
 				let prompts = if space_id == Some(owner_space) && target == run_id {
 					stored.clone()
 				} else {
@@ -632,17 +639,30 @@ mod uds_tests {
 				match cmd {
 					ModelRpcCmd::AgentListVisible { space_id, res_tx } => {
 						let entries = if space_id == Some(owner_space) {
-							vec![AgentSummary { id: agent.id, space_id: agent.space_id, name: agent.name.clone() }]
+							vec![AgentSummary {
+								id: agent.id,
+								space_id: agent.space_id,
+								name: agent.name.clone(),
+							}]
 						} else {
 							Vec::new()
 						};
 						res_tx.send(ModelRpcReply::AgentListVisible(Ok(entries)));
 					}
-					ModelRpcCmd::AgentGetVisible { space_id, agent_id: target, res_tx } => {
+					ModelRpcCmd::AgentGetVisible {
+						space_id,
+						agent_id: target,
+						res_tx,
+					} => {
 						let visible = space_id == Some(owner_space) && target == agent_id;
 						res_tx.send(ModelRpcReply::AgentGetVisible(Ok(visible.then(|| agent.clone()))));
 					}
-					ModelRpcCmd::AgentUpdateMainTmpl { space_id, agent_id: target, main_tmpl, res_tx } => {
+					ModelRpcCmd::AgentUpdateMainTmpl {
+						space_id,
+						agent_id: target,
+						main_tmpl,
+						res_tx,
+					} => {
 						let saved = if space_id == Some(owner_space) && target == agent_id {
 							agent.main_tmpl = Some(main_tmpl.trim().to_owned());
 							Some(agent.clone())
@@ -680,12 +700,21 @@ mod uds_tests {
 		};
 		assert_eq!(summary.id, agent_id);
 		assert_eq!(summary.space_id, Some(owner_space));
-		assert_eq!(original.ok_or("missing original agent")?.main_tmpl.as_deref(), Some("original"));
-		assert_eq!(saved.ok_or("missing saved agent")?.main_tmpl.as_deref(), Some("updated"));
+		assert_eq!(
+			original.ok_or("missing original agent")?.main_tmpl.as_deref(),
+			Some("original")
+		);
+		assert_eq!(
+			saved.ok_or("missing saved agent")?.main_tmpl.as_deref(),
+			Some("updated")
+		);
 		assert!(other_list.is_empty());
 		assert!(other_read.is_none());
 		assert!(matches!(rejected, ModelRpcReply::AgentUpdateMainTmpl(Ok(None))));
-		assert_eq!(persisted.ok_or("missing persisted agent")?.main_tmpl.as_deref(), Some("updated"));
+		assert_eq!(
+			persisted.ok_or("missing persisted agent")?.main_tmpl.as_deref(),
+			Some("updated")
+		);
 		Ok(())
 	}
 

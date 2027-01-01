@@ -80,7 +80,10 @@ impl SpaceBmc {
 			.db()
 			.exec_in_blocking_tx(move |tx| {
 				let old_id: Id = tx
-					.exec_returning_as_optional("SELECT id FROM bench WHERE space_id = ?1 AND position = -1", [space_id])?
+					.exec_returning_as_optional(
+						"SELECT id FROM bench WHERE space_id = ?1 AND position = -1",
+						[space_id],
+					)?
 					.ok_or_else(|| format!("Space {space_id} has no active default bench"))?;
 
 				let archived_name = archived_default_name(old_id);

@@ -1,4 +1,5 @@
-use super::{scale::Scale, scale_colors};
+use super::scale::Scale;
+use super::scale_colors;
 use crate::gui::theme::ThemeMode;
 use gpui::Hsla;
 use std::sync::LazyLock;

@@ -41,19 +41,25 @@ async fn test_server_app_control_registration_and_activation() -> Result<()> {
 		launch_context: AppLaunchContext::None,
 	};
 	let policy = async {
-		let call = tokio::time::timeout(Duration::from_secs(5), open_rx.recv()).await?.ok_or("missing app open call")?;
-		control.activate(AppActivateReq {
-			space_id: Id::default(),
-			space_dir: call.req.space_dir.clone(),
-			new_window: call.req.new_window,
-			deadline: call.req.deadline,
-		}).await?;
+		let call = tokio::time::timeout(Duration::from_secs(5), open_rx.recv())
+			.await?
+			.ok_or("missing app open call")?;
+		control
+			.activate(AppActivateReq {
+				space_id: Id::default(),
+				space_dir: call.req.space_dir.clone(),
+				new_window: call.req.new_window,
+				deadline: call.req.deadline,
+			})
+			.await?;
 		call.reply(Ok(AppOpenResult::Activated));
 		Ok::<_, Box<dyn std::error::Error>>(())
 	};
 	let (reply, policy_result) = tokio::join!(launcher.app_open(req), policy);
 	policy_result?;
-	let activation = tokio::time::timeout(Duration::from_secs(5), activation_rx.recv()).await?.ok_or("missing activation")?;
+	let activation = tokio::time::timeout(Duration::from_secs(5), activation_rx.recv())
+		.await?
+		.ok_or("missing activation")?;
 
 	// -- Check
 	assert!(duplicate.is_err());
@@ -95,12 +101,20 @@ async fn test_server_prompt_acceptance_is_correlated_per_workspace_connection() 
 	let info = ClientInfo::from_space_dir("/tmp/zc-workspace");
 	let first = RouterClient::uds(socket_path, info.clone()).await?;
 	let second = RouterClient::uds(socket_path, info).await?;
-	let prompt = |bench_id| ExecCmd::RunPromptForBench { space_id, bench_id, prompt: "hello".into() };
+	let prompt = |bench_id| ExecCmd::RunPromptForBench {
+		space_id,
+		bench_id,
+		prompt: "hello".into(),
+	};
 
 	// -- Exec
 	let policy = async {
 		for _ in 0..2 {
-			let ExecReq { space_id: assigned, cmd, accepted } = exec_cmd_rx.recv().await?;
+			let ExecReq {
+				space_id: assigned,
+				cmd,
+				accepted,
+			} = exec_cmd_rx.recv().await?;
 			assert_eq!(assigned, space_id);
 			let ExecCmd::RunPromptForBench { bench_id: target, .. } = cmd else {
 				return Err("expected an explicit bench target".into());
@@ -115,7 +129,11 @@ async fn test_server_prompt_acceptance_is_correlated_per_workspace_connection() 
 		Ok::<(), Box<dyn std::error::Error>>(())
 	};
 	let (rejected, accepted, policy_result) = tokio::time::timeout(Duration::from_secs(5), async {
-		tokio::join!(submit_prompt(&first, prompt(stale_id)), submit_prompt(&second, prompt(bench_id)), policy)
+		tokio::join!(
+			submit_prompt(&first, prompt(stale_id)),
+			submit_prompt(&second, prompt(bench_id)),
+			policy
+		)
 	})
 	.await?;
 

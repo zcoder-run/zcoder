@@ -123,7 +123,11 @@ impl Db {
 		_fetch_first::<P, T>(&conn_g, sql, params)
 	}
 
-	pub(in crate::model) async fn fetch_first_in_blocking<P, T>(&self, sql: &'static str, params: P) -> Result<Option<T>>
+	pub(in crate::model) async fn fetch_first_in_blocking<P, T>(
+		&self,
+		sql: &'static str,
+		params: P,
+	) -> Result<Option<T>>
 	where
 		P: Params + Send + 'static,
 		T: SqliteFromRow + Send + 'static,

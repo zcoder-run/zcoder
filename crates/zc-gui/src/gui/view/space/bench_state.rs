@@ -274,6 +274,11 @@ impl BenchState {
 		self.run_popup.activate(tab, &self.fmc, cx);
 		cx.notify();
 	}
+
+	pub(super) fn toggle_run_popup_message(&mut self, key: [usize; 2], cx: &mut Context<Self>) {
+		self.run_popup.toggle_message(key);
+		cx.notify();
+	}
 }
 
 // region:    --- Support

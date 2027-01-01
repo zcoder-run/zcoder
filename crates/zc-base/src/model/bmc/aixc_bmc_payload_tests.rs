@@ -261,7 +261,11 @@ async fn test_model_run_bmc_ai_prompt_payloads_keep_call_gaps() -> Result<()> {
 	let run_id = RunBmc::create(&mm, fixture).await?;
 	let first = serde_json::to_string(&ChatRequest::from_messages(vec![ChatMessage::user("first")]))?;
 	let third = serde_json::to_string(&ChatRequest::from_messages(vec![ChatMessage::user("third")]))?;
-	for (prompt_json, answer_json) in [(Some(first.clone()), None), (None, Some("not decoded".into())), (Some(third.clone()), None)] {
+	for (prompt_json, answer_json) in [
+		(Some(first.clone()), None),
+		(None, Some("not decoded".into())),
+		(Some(third.clone()), None),
+	] {
 		let mut input = air_for_create(run_id);
 		input.prompt_json = prompt_json;
 		input.answer_json = answer_json;
@@ -270,7 +274,9 @@ async fn test_model_run_bmc_ai_prompt_payloads_keep_call_gaps() -> Result<()> {
 
 	// -- Exec
 	let prompts = RunBmc::ai_prompt_payloads(&mm, space_id, run_id).await?;
-	let tabs = RunBmc::tab_availability(&mm, space_id, run_id).await?.ok_or("Should find run metadata")?;
+	let tabs = RunBmc::tab_availability(&mm, space_id, run_id)
+		.await?
+		.ok_or("Should find run metadata")?;
 
 	// -- Check
 	assert_eq!(prompts, [(1, first), (3, third)]);

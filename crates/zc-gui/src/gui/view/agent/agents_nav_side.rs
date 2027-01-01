@@ -59,7 +59,11 @@ impl AgentsNavSide {
 		};
 		let colors = &cx.global::<ThemeColors>().side_bar;
 		let background = if selected { colors.bkg_selected_row } else { colors.bkg };
-		let foreground = if selected { colors.txt_selected_row } else { colors.txt_row };
+		let foreground = if selected {
+			colors.txt_selected_row
+		} else {
+			colors.txt_row
+		};
 		let hover = if busy {
 			background
 		} else if selected {

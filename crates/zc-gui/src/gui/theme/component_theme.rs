@@ -1,5 +1,5 @@
-use super::{ColorScheme, ThemeMode};
 use super::font::{MONO_FONT_FAMILY, NORMAL_FONT_FAMILY};
+use super::{ColorScheme, ThemeMode};
 use gpui::{App, Hsla, Pixels};
 use gpui_component::{Theme, ThemeMode as ComponentThemeMode};
 

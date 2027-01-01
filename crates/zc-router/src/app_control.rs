@@ -72,11 +72,11 @@ pub struct AppActivateReq {
 impl AppDeadline {
 	pub fn after(wait: Duration) -> Result<Self> {
 		if wait < Duration::from_millis(1) || wait > MAX_APP_OPEN_WAIT {
-			return Err(Error::custom("app open wait must be between 1 millisecond and 30 seconds"));
+			return Err(Error::custom(
+				"app open wait must be between 1 millisecond and 30 seconds",
+			));
 		}
-		let deadline = SystemTime::now()
-			.checked_add(wait)
-			.ok_or("app open deadline overflow")?;
+		let deadline = SystemTime::now().checked_add(wait).ok_or("app open deadline overflow")?;
 		let millis = deadline.duration_since(UNIX_EPOCH).map_err(Error::custom_from_err)?.as_millis();
 		Ok(Self(u64::try_from(millis).map_err(Error::custom_from_err)?))
 	}

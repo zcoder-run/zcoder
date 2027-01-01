@@ -12,7 +12,9 @@ pub struct PrompterView;
 impl PrompterView {
 	/// Width left for the prompt text, after margins and the marker.
 	pub fn text_width(total_width: u16) -> u16 {
-		total_width.saturating_sub(INPUT_MARGIN_H * 2).saturating_sub(PROMPTER_MARKER_WIDTH)
+		total_width
+			.saturating_sub(INPUT_MARGIN_H * 2)
+			.saturating_sub(PROMPTER_MARKER_WIDTH)
 	}
 
 	/// Height of the bordered prompt area: 1 to `PROMPTER_MAX_ROWS` text rows plus borders.

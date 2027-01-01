@@ -109,7 +109,10 @@ impl VerticalScrollbar {
 /// Empty scroll state.
 impl Default for VerticalScrollbar {
 	fn default() -> Self {
-		Self { scroll: ScrollHandle::new(), grab: Rc::default() }
+		Self {
+			scroll: ScrollHandle::new(),
+			grab: Rc::default(),
+		}
 	}
 }
 
@@ -138,7 +141,12 @@ impl ScrollThumb {
 			return None;
 		}
 		let top = travel * (-offset / max_scroll).clamp(0., 1.);
-		Some(Self { top, length, travel, max_scroll })
+		Some(Self {
+			top,
+			length,
+			travel,
+			max_scroll,
+		})
 	}
 
 	fn from_scroll(track: Bounds<Pixels>, scroll: &ScrollHandle) -> Option<Self> {

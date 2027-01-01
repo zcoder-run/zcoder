@@ -116,9 +116,10 @@ impl RootView {
 				};
 				let attach_io = io.clone();
 				let attach_dir = dir.clone();
-				let result = io.runtime.spawn(async move {
-					tokio::time::timeout(timeout, attach_io.attach(&attach_dir)).await
-				}).await;
+				let result = io
+					.runtime
+					.spawn(async move { tokio::time::timeout(timeout, attach_io.attach(&attach_dir)).await })
+					.await;
 				if deadline.is_some_and(|deadline| deadline.remaining().is_err()) {
 					return;
 				}
@@ -130,12 +131,16 @@ impl RootView {
 					Err(err) => Err(err.to_string()),
 				};
 				let retry = expected_id.is_none() && result.is_err();
-				if view.update(cx, |view, cx| {
-					match result {
+				if view
+					.update(cx, |view, cx| match result {
 						Ok(client) => view.install_space(&dir, client, expected_id.is_some(), cx),
-						Err(err) => view.set_attachment_error(Some(format!("Could not attach {dir}: {err}").into()), cx),
-					}
-				}).is_err() || !retry {
+						Err(err) => {
+							view.set_attachment_error(Some(format!("Could not attach {dir}: {err}").into()), cx)
+						}
+					})
+					.is_err()
+					|| !retry
+				{
 					return;
 				}
 				if io.runtime.spawn(async move { tokio::time::sleep(delay).await }).await.is_err() {
@@ -149,7 +154,8 @@ impl RootView {
 	fn install_space(&mut self, dir: &str, client: RouterClient, focus_prompt: bool, cx: &mut Context<Self>) {
 		let space_id = client.space_id();
 		if self.space_id != space_id {
-			self.title.update(cx, |view, cx| view.set_space_name(short_space_name(dir).into(), cx));
+			self.title
+				.update(cx, |view, cx| view.set_space_name(short_space_name(dir).into(), cx));
 		}
 		self.space_dir = dir.to_owned();
 		self.space_id = space_id;

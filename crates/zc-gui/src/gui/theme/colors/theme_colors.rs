@@ -1,5 +1,8 @@
 use super::super::component_theme::apply_component_theme;
-use super::{ColorScheme, semantic_base::BaseColors, semantic_chat::ChatColors, semantic_side_bar::SideBarColors};
+use super::ColorScheme;
+use super::semantic_base::BaseColors;
+use super::semantic_chat::ChatColors;
+use super::semantic_side_bar::SideBarColors;
 use gpui::{App, Global};
 
 /// Semantic colors for the active application mode.

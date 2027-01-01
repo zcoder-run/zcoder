@@ -24,7 +24,9 @@ impl SpaceCatalogFmc {
 		cx.emit(SpaceCatalogEvent::Loading);
 
 		let Some(changes) = client.take_workspace_catalog_changes() else {
-			cx.emit(SpaceCatalogEvent::Updated(Err("Space catalog subscription unavailable.".into())));
+			cx.emit(SpaceCatalogEvent::Updated(Err(
+				"Space catalog subscription unavailable.".into(),
+			)));
 			return;
 		};
 

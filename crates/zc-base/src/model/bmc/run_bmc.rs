@@ -246,7 +246,10 @@ impl RunBmc {
 		let mut responses = Vec::with_capacity(rows.len());
 		for row in rows {
 			let content: MessageContent = serde_json::from_str(&row.answer_json).map_err(|err| {
-				format!("Cannot decode raw response for run {run_id}, call {}: {err}", row.call_number)
+				format!(
+					"Cannot decode raw response for run {run_id}, call {}: {err}",
+					row.call_number
+				)
 			})?;
 			if let Some(text) = content.into_joined_texts()
 				&& !text.trim().is_empty()

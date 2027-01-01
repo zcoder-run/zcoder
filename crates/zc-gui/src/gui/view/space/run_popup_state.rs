@@ -1,9 +1,10 @@
 use super::{BenchState, available_prompt_for_run_popup};
 use crate::gui::fmc::{BenchFmc, BenchRpcResult};
 use gpui::{Context, Entity, SharedString, Task};
+use std::collections::HashSet;
 use std::rc::Rc;
 use zc_core::model::Id;
-use zc_router::{RunAiPrompt, RunRawResponse, RunTabAvailability};
+use zc_router::{RunAiPrompt, RunAiPromptMessage, RunRawResponse, RunTabAvailability};
 
 #[derive(Default)]
 pub(in crate::gui::view::space) struct RunPopupState {
@@ -19,6 +20,7 @@ pub(in crate::gui::view::space) struct RunPopupState {
 	pending: Option<RunPopupTab>,
 	manual: bool,
 	feedback: Option<(RunPopupTab, RunPopupFeedback)>,
+	toggled_messages: Rc<HashSet<[usize; 2]>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +130,31 @@ impl RunPopupState {
 	}
 }
 
+/// AI prompt message expansion.
+impl RunPopupState {
+	pub(super) fn toggle_message(&mut self, key: [usize; 2]) {
+		let [call, message] = key;
+		let Some(RunPopupContent::AiPrompts(calls)) = self.content() else {
+			return;
+		};
+		if calls.get(call).and_then(|call| call.messages.get(message)).is_none() {
+			return;
+		}
+		let toggled = Rc::make_mut(&mut self.toggled_messages);
+		if !toggled.remove(&key) {
+			toggled.insert(key);
+		}
+	}
+
+	pub(in crate::gui::view::space) fn toggled_messages(&self) -> Rc<HashSet<[usize; 2]>> {
+		self.toggled_messages.clone()
+	}
+
+	pub(in crate::gui::view::space) fn run_id(&self) -> Option<Id> {
+		self.run_id
+	}
+}
+
 /// Render state.
 impl RunPopupState {
 	pub(in crate::gui::view::space) fn active(&self) -> Option<RunPopupTab> {
@@ -173,7 +200,9 @@ impl RunPopupState {
 	}
 
 	pub(in crate::gui::view::space) fn finished(&self, fallback: bool) -> bool {
-		self.availability.filter(|_| self.availability_current).map_or(fallback, |meta| meta.finished)
+		self.availability
+			.filter(|_| self.availability_current)
+			.map_or(fallback, |meta| meta.finished)
 	}
 }
 
@@ -218,7 +247,9 @@ impl RunPopupState {
 	}
 
 	fn wanted_tab(&self) -> Option<RunPopupTab> {
-		self.open.then(|| self.pending.or(self.active).or_else(|| self.opening_candidate())).flatten()
+		self.open
+			.then(|| self.pending.or(self.active).or_else(|| self.opening_candidate()))
+			.flatten()
 	}
 
 	fn drive(&mut self, fmc: &Entity<BenchFmc>, cx: &mut Context<BenchState>) {
@@ -265,7 +296,11 @@ impl RunPopupState {
 				let reply = reply.await;
 				let _ = state.update(cx, |state, cx| {
 					let popup = &mut state.run_popup;
-					if !popup.availability_request.as_ref().is_some_and(|req| Rc::ptr_eq(&req.token, &token)) {
+					if !popup
+						.availability_request
+						.as_ref()
+						.is_some_and(|req| Rc::ptr_eq(&req.token, &token))
+					{
 						return;
 					}
 					popup.availability_request = None;
@@ -386,7 +421,10 @@ impl TabReply {
 			Self::Text(Some(task)) => Ok(available_prompt_for_run_popup(task.await?.as_deref())
 				.map(|text| RunPopupContent::Text(SharedString::from(text)))),
 			Self::AiPrompts(Some(task)) => {
-				let calls = task.await?;
+				let mut calls = task.await?;
+				for call in &mut calls {
+					promote_system_message(call);
+				}
 				Ok((!calls.is_empty()).then(|| RunPopupContent::AiPrompts(calls.into())))
 			}
 			Self::AiResponses(Some(task)) => {
@@ -401,6 +439,40 @@ impl TabReply {
 			_ => Err("The workspace connection is unavailable.".into()),
 		}
 	}
+}
+
+fn promote_system_message(call: &mut RunAiPrompt) {
+	let messages = &mut call.messages;
+	call.request_fields.retain_mut(|field| {
+		if field.name != "system" {
+			return true;
+		}
+		let Some(text) = system_message_text(&field.value_json) else {
+			return true;
+		};
+		messages.push(RunAiPromptMessage {
+			role: "system".into(),
+			text: Some(text),
+			content_json: std::mem::take(&mut field.value_json),
+			message_fields: Vec::new(),
+		});
+		false
+	});
+}
+
+fn system_message_text(json: &str) -> Option<String> {
+	use serde_json::Value;
+
+	let text = match serde_json::from_str::<Value>(json).ok()? {
+		Value::String(text) => text,
+		Value::Array(blocks) => blocks
+			.iter()
+			.map(|block| block.get("text").and_then(Value::as_str))
+			.collect::<Option<Vec<_>>>()?
+			.join("\n\n"),
+		_ => return None,
+	};
+	(!text.trim().is_empty()).then_some(text)
 }
 
 pub(in crate::gui::view::space) fn format_raw_responses(responses: &[RunRawResponse]) -> Option<String> {

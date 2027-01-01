@@ -9,10 +9,10 @@ pub fn render(f: &mut Frame, state: &mut TuiState) {
 	let chunks = Layout::default()
 		.direction(Direction::Vertical)
 		.constraints([
-			Constraint::Min(0),    // Content
-			Constraint::Length(2), // Status
+			Constraint::Min(0),           // Content
+			Constraint::Length(2),        // Status
 			Constraint::Length(prompt_h), // Input
-			Constraint::Length(1), // Footer
+			Constraint::Length(1),        // Footer
 		])
 		.split(f.area());
 

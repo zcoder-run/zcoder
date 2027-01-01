@@ -1,6 +1,50 @@
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 use super::*;
+use zc_router::RunAiPromptField;
+
+#[test]
+fn test_gui_view_run_popup_promotes_system_without_reordering_messages() -> Result<()> {
+	// -- Setup & Fixtures
+	let system_json = r#"[{"type":"text","text":"First"},{"type":"text","text":"Second"}]"#;
+	let mut call = RunAiPrompt {
+		call_number: 2,
+		messages: ["user", "assistant", "tool"]
+			.into_iter()
+			.map(|role| RunAiPromptMessage {
+				role: role.into(),
+				text: None,
+				content_json: "null".into(),
+				message_fields: Vec::new(),
+			})
+			.collect(),
+		request_fields: vec![
+			RunAiPromptField {
+				name: "system".into(),
+				value_json: system_json.into(),
+			},
+			RunAiPromptField {
+				name: "temperature".into(),
+				value_json: "0.5".into(),
+			},
+		],
+	};
+
+	// -- Exec
+	promote_system_message(&mut call);
+
+	// -- Check
+	let roles: Vec<_> = call.messages.iter().map(|message| message.role.as_str()).collect();
+	assert_eq!(roles, ["user", "assistant", "tool", "system"]);
+	let system = call.messages.last().ok_or("Missing system message")?;
+	assert_eq!(system.text.as_deref(), Some("First\n\nSecond"));
+	assert_eq!(system.content_json, system_json);
+	assert_eq!(call.request_fields.len(), 1);
+	assert_eq!(call.request_fields[0].name, "temperature");
+	assert_eq!(system_message_text(r#""Be concise.""#).as_deref(), Some("Be concise."));
+	assert_eq!(system_message_text(r#"[{"type":"image"}]"#), None);
+	Ok(())
+}
 
 #[test]
 fn test_gui_view_run_popup_tab_order_and_opening_fallback() -> Result<()> {
@@ -29,7 +73,10 @@ fn test_gui_view_run_popup_read_failure_does_not_choose_another_opening_body() -
 
 	// -- Check
 	assert_eq!(popup.wanted_tab(), Some(RunPopupTab::AiResponse));
-	assert!(matches!(popup.feedback(), Some((RunPopupTab::AiResponse, RunPopupFeedback::Error(_)))));
+	assert!(matches!(
+		popup.feedback(),
+		Some((RunPopupTab::AiResponse, RunPopupFeedback::Error(_)))
+	));
 	assert_eq!(popup.active(), None);
 	Ok(())
 }
@@ -55,7 +102,10 @@ fn test_gui_view_run_popup_unavailable_activation_hides_previous_content() -> Re
 		Some(RunPopupContent::Text(text)) if text.as_str() == raw
 	));
 	assert!(popup.is_unavailable(UserResponse));
-	assert!(matches!(popup.feedback(), Some((UserResponse, RunPopupFeedback::Missing))));
+	assert!(matches!(
+		popup.feedback(),
+		Some((UserResponse, RunPopupFeedback::Missing))
+	));
 	Ok(())
 }
 
@@ -74,7 +124,10 @@ fn test_gui_view_run_popup_empty_refresh_clears_cached_content() -> Result<()> {
 	assert_eq!(popup.active(), Some(AiResponse));
 	assert!(popup.content().is_none());
 	assert!(popup.is_unavailable(AiResponse));
-	assert!(matches!(popup.feedback(), Some((AiResponse, RunPopupFeedback::Missing))));
+	assert!(matches!(
+		popup.feedback(),
+		Some((AiResponse, RunPopupFeedback::Missing))
+	));
 	Ok(())
 }
 
@@ -124,7 +177,10 @@ fn test_gui_view_run_popup_rejects_obsolete_body_replies() -> Result<()> {
 // region:    --- Test Support
 
 fn open_popup() -> RunPopupState {
-	let mut popup = RunPopupState { open: true, ..Default::default() };
+	let mut popup = RunPopupState {
+		open: true,
+		..Default::default()
+	};
 	popup.apply_availability(Ok(Some(all_tabs())));
 	popup
 }

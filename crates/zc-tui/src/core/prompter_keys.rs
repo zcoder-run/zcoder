@@ -94,19 +94,46 @@ mod tests {
 	fn test_core_prompter_keys_map_movement() -> Result<()> {
 		// -- Setup & Fixtures
 		let cases = [
-			(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE), move_action(PrompterMotion::Left, false)),
-			(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT), move_action(PrompterMotion::Left, true)),
-			(KeyEvent::new(KeyCode::Right, KeyModifiers::CONTROL), move_action(PrompterMotion::WordRight, false)),
+			(
+				KeyEvent::new(KeyCode::Left, KeyModifiers::NONE),
+				move_action(PrompterMotion::Left, false),
+			),
+			(
+				KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT),
+				move_action(PrompterMotion::Left, true),
+			),
+			(
+				KeyEvent::new(KeyCode::Right, KeyModifiers::CONTROL),
+				move_action(PrompterMotion::WordRight, false),
+			),
 			(
 				KeyEvent::new(KeyCode::Left, KeyModifiers::ALT | KeyModifiers::SHIFT),
 				move_action(PrompterMotion::WordLeft, true),
 			),
-			(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE), move_action(PrompterMotion::Up, false)),
-			(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT), move_action(PrompterMotion::Down, true)),
-			(KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL), move_action(PrompterMotion::TextStart, false)),
-			(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT), move_action(PrompterMotion::TextEnd, false)),
-			(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE), move_action(PrompterMotion::RowStart, false)),
-			(KeyEvent::new(KeyCode::End, KeyModifiers::SHIFT), move_action(PrompterMotion::RowEnd, true)),
+			(
+				KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
+				move_action(PrompterMotion::Up, false),
+			),
+			(
+				KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT),
+				move_action(PrompterMotion::Down, true),
+			),
+			(
+				KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL),
+				move_action(PrompterMotion::TextStart, false),
+			),
+			(
+				KeyEvent::new(KeyCode::Down, KeyModifiers::ALT),
+				move_action(PrompterMotion::TextEnd, false),
+			),
+			(
+				KeyEvent::new(KeyCode::Home, KeyModifiers::NONE),
+				move_action(PrompterMotion::RowStart, false),
+			),
+			(
+				KeyEvent::new(KeyCode::End, KeyModifiers::SHIFT),
+				move_action(PrompterMotion::RowEnd, true),
+			),
 		];
 
 		// -- Exec & Check
@@ -121,19 +148,40 @@ mod tests {
 	fn test_core_prompter_keys_map_shortcuts() -> Result<()> {
 		// -- Setup & Fixtures
 		let cases = [
-			(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL), PrompterAction::SelectAll),
-			(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL), PrompterAction::Paste),
-			(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT), PrompterAction::Copy),
-			(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::ALT), move_action(PrompterMotion::WordLeft, false)),
-			(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT), move_action(PrompterMotion::WordRight, false)),
-			(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), PrompterAction::ClearSelection),
+			(
+				KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
+				PrompterAction::SelectAll,
+			),
+			(
+				KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL),
+				PrompterAction::Paste,
+			),
+			(
+				KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT),
+				PrompterAction::Copy,
+			),
+			(
+				KeyEvent::new(KeyCode::Char('b'), KeyModifiers::ALT),
+				move_action(PrompterMotion::WordLeft, false),
+			),
+			(
+				KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT),
+				move_action(PrompterMotion::WordRight, false),
+			),
+			(
+				KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+				PrompterAction::ClearSelection,
+			),
 		];
 
 		// -- Exec & Check
 		for (key, expected) in cases {
 			assert_eq!(map_prompter_key(&key), Some(expected));
 		}
-		assert_eq!(map_prompter_key(&KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL)), None);
+		assert_eq!(
+			map_prompter_key(&KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL)),
+			None
+		);
 
 		Ok(())
 	}
@@ -142,20 +190,44 @@ mod tests {
 	fn test_core_prompter_keys_map_insert_and_edit() -> Result<()> {
 		// -- Setup & Fixtures
 		let cases = [
-			(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE), PrompterAction::Insert('x')),
-			(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT), PrompterAction::Insert('A')),
-			(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT), PrompterAction::Newline),
-			(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT), PrompterAction::Newline),
-			(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE), PrompterAction::Backspace),
-			(KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE), PrompterAction::Delete),
-			(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL), PrompterAction::Newline),
+			(
+				KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
+				PrompterAction::Insert('x'),
+			),
+			(
+				KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT),
+				PrompterAction::Insert('A'),
+			),
+			(
+				KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT),
+				PrompterAction::Newline,
+			),
+			(
+				KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT),
+				PrompterAction::Newline,
+			),
+			(
+				KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),
+				PrompterAction::Backspace,
+			),
+			(
+				KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
+				PrompterAction::Delete,
+			),
+			(
+				KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL),
+				PrompterAction::Newline,
+			),
 		];
 
 		// -- Exec & Check
 		for (key, expected) in cases {
 			assert_eq!(map_prompter_key(&key), Some(expected));
 		}
-		assert_eq!(map_prompter_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)), None);
+		assert_eq!(
+			map_prompter_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+			None
+		);
 		assert_eq!(map_prompter_key(&KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)), None);
 
 		Ok(())

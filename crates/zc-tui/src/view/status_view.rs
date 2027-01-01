@@ -1,6 +1,5 @@
 use crate::core::TuiState;
-use crate::view::PrompterView;
-use crate::view::style;
+use crate::view::{PrompterView, style};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Margin, Rect};
 use ratatui::widgets::Paragraph;

@@ -1,8 +1,7 @@
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 use super::*;
-use crate::model::support;
-use crate::model::{Ucontent, get_model_bus, get_model_manager};
+use crate::model::{Ucontent, get_model_bus, get_model_manager, support};
 use tokio::sync::broadcast::error::TryRecvError;
 use zc_common::hash::b3_hash_string;
 
@@ -20,7 +19,10 @@ async fn test_model_ucontent_bmc_get_or_create_for_text_reuses_id() -> Result<()
 	assert_eq!(id, reused_id);
 	let count = mm
 		.db()
-		.exec_returning_num("SELECT COUNT(*) FROM ucontent WHERE content = ? AND is_json = 0", [content])
+		.exec_returning_num(
+			"SELECT COUNT(*) FROM ucontent WHERE content = ? AND is_json = 0",
+			[content],
+		)
 		.await?;
 	assert_eq!(count, 1);
 
@@ -60,7 +62,10 @@ async fn test_model_ucontent_bmc_get_or_create_for_text_stores_utf8_digest_blob(
 
 	// -- Check
 	let row: Ucontent = support::get::<UcontentBmc, _>(mm, id).await?;
-	let storage_type: String = mm.db().exec_returning_as("SELECT typeof(hash) FROM ucontent WHERE id = ?", [id]).await?;
+	let storage_type: String = mm
+		.db()
+		.exec_returning_as("SELECT typeof(hash) FROM ucontent WHERE id = ?", [id])
+		.await?;
 	assert_eq!(storage_type, "blob");
 	assert_eq!(row.hash.len(), 32);
 	assert_eq!(row.hash.as_slice(), expected.as_bytes().as_slice());
@@ -138,7 +143,10 @@ async fn test_model_ucontent_bmc_get_or_create_for_text_in_tx_rolls_back_without
 	// -- Check
 	assert!(matches!(result, Err(crate::model::Error::Custom(reason)) if reason == rollback_reason));
 	let id = inserted_id.ok_or("Should have inserted a payload inside the transaction")?;
-	let count = mm.db().exec_returning_num("SELECT COUNT(*) FROM ucontent WHERE id = ?", [id]).await?;
+	let count = mm
+		.db()
+		.exec_returning_num("SELECT COUNT(*) FROM ucontent WHERE id = ?", [id])
+		.await?;
 	assert_eq!(count, 0);
 
 	loop {

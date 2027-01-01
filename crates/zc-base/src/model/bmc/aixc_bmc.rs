@@ -447,7 +447,9 @@ mod tests {
 		let raw = " First line\n\n<AIPROG>\nreturn 42\n</AIPROG>\n";
 		for text in [Some(raw), None, Some(" \n "), Some("Last response")] {
 			let mut call = air_for_create(run_id);
-			call.answer_json = text.map(|text| serde_json::to_string(&MessageContent::from(text))).transpose()?;
+			call.answer_json = text
+				.map(|text| serde_json::to_string(&MessageContent::from(text)))
+				.transpose()?;
 			AixcBmc::create_next(mm, run_id, call).await?;
 		}
 
