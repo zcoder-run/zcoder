@@ -61,10 +61,13 @@ impl AiPromptView {
 			.children(fallback.then(|| {
 				div()
 					// -- Layout
+					.flex()
+					.flex_col()
+					.gap_1()
 					.min_w_0()
 					// -- Content
 					.child("Stored message content")
-					.child(ZcContentView::new(json.to_owned()))
+					.child(ZcContentView::from_json(json))
 			}))
 			.children((!message.message_fields.is_empty()).then(|| self.div_fields("Message fields", &message.message_fields)))
 	}
@@ -74,9 +77,18 @@ impl AiPromptView {
 			// -- Layout
 			.flex()
 			.flex_col()
+			.gap_2()
 			.min_w_0()
 			// -- Content
 			.child(label)
-			.children(fields.iter().map(|field| ZcContentView::new(format!("{}: {}", field.name, field.value_json))))
+			.children(fields.iter().map(|field| {
+				div()
+					.flex()
+					.flex_col()
+					.gap_1()
+					.min_w_0()
+					.child(format!("{}:", field.name))
+					.child(ZcContentView::from_json(&field.value_json))
+			}))
 	}
 }

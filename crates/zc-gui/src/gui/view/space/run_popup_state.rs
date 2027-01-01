@@ -157,7 +157,7 @@ impl RunPopupState {
 			Some((tab, RunPopupFeedback::Error(error.clone())))
 		} else if entry.request.is_some() {
 			Some((tab, RunPopupFeedback::Loading))
-		} else if entry.empty && !entry.stale {
+		} else if self.is_unavailable(tab) {
 			Some((tab, RunPopupFeedback::Missing))
 		} else {
 			None
@@ -234,12 +234,10 @@ impl RunPopupState {
 			if self.active != Some(tab) || explicit {
 				self.show(tab);
 			}
-		} else if explicit && self.is_unavailable(tab) {
-			self.pending = None;
-			self.feedback = Some((tab, RunPopupFeedback::Missing));
-			self.drive(fmc, cx);
-		} else if entry.stale || !entry.empty {
+		} else if !self.is_unavailable(tab) {
 			self.request_body(tab, fmc, cx);
+		} else if explicit {
+			self.show(tab);
 		}
 	}
 
@@ -290,12 +288,6 @@ impl RunPopupState {
 	fn apply_availability(&mut self, reply: BenchRpcResult<Option<RunTabAvailability>>) {
 		match reply {
 			Ok(availability) => {
-				if let Some((tab, RunPopupFeedback::Missing)) = &self.feedback
-					&& !self.is_candidate(*tab)
-					&& availability.is_some_and(|meta| tab.candidate(meta))
-				{
-					self.feedback = None;
-				}
 				self.availability = availability;
 				self.availability_current = true;
 				self.availability_error = None;
@@ -362,12 +354,12 @@ impl RunPopupState {
 				self.show(tab);
 			}
 			Ok(None) => {
+				entry.content = None;
 				entry.empty = true;
 				entry.stale = false;
 				entry.error = None;
 				if explicit {
-					self.pending = None;
-					self.feedback = Some((tab, RunPopupFeedback::Missing));
+					self.show(tab);
 				}
 			}
 			Err(error) => {

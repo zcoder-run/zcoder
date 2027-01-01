@@ -35,7 +35,7 @@ fn test_gui_view_run_popup_read_failure_does_not_choose_another_opening_body() -
 }
 
 #[test]
-fn test_gui_view_run_popup_unavailable_activation_preserves_content() -> Result<()> {
+fn test_gui_view_run_popup_unavailable_activation_hides_previous_content() -> Result<()> {
 	// -- Setup & Fixtures
 	use RunPopupTab::*;
 	let mut popup = open_popup();
@@ -48,10 +48,33 @@ fn test_gui_view_run_popup_unavailable_activation_preserves_content() -> Result<
 	popup.apply_body(UserResponse, Ok(None));
 
 	// -- Check
-	assert_eq!(popup.active(), Some(AiResponse));
-	assert!(matches!(popup.content(), Some(RunPopupContent::Text(text)) if text.as_str() == raw));
+	assert_eq!(popup.active(), Some(UserResponse));
+	assert!(popup.content().is_none());
+	assert!(matches!(
+		popup.entry(AiResponse).content.as_ref(),
+		Some(RunPopupContent::Text(text)) if text.as_str() == raw
+	));
 	assert!(popup.is_unavailable(UserResponse));
 	assert!(matches!(popup.feedback(), Some((UserResponse, RunPopupFeedback::Missing))));
+	Ok(())
+}
+
+#[test]
+fn test_gui_view_run_popup_empty_refresh_clears_cached_content() -> Result<()> {
+	// -- Setup & Fixtures
+	use RunPopupTab::AiResponse;
+	let mut popup = open_popup();
+	popup.apply_body(AiResponse, Ok(Some(RunPopupContent::Text("raw".into()))));
+	popup.entry_mut(AiResponse).stale = true;
+
+	// -- Exec
+	popup.apply_body(AiResponse, Ok(None));
+
+	// -- Check
+	assert_eq!(popup.active(), Some(AiResponse));
+	assert!(popup.content().is_none());
+	assert!(popup.is_unavailable(AiResponse));
+	assert!(matches!(popup.feedback(), Some((AiResponse, RunPopupFeedback::Missing))));
 	Ok(())
 }
 

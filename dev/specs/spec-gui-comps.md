@@ -41,7 +41,7 @@ flowchart LR
 
 - Use `TextPopup::open_interactive` for read-only content with interactive controls. The content handles Tab, Shift-Tab, arrow navigation, and Enter or Space activation. The modal handles Escape, focus restoration, and notification on close.
 
-- `ZcContentView`: display prepared read-only text literally. The caller owns fetching, layout of surrounding content, and scrolling.
+- `ZcContentView`: display read-only text literally with `new`. Use `from_json` to display JSON strings as decoded plain text and other JSON values as YAML. If parsing or formatting fails, display the original input. The caller owns fetching, surrounding layout, and scrolling.
 
 - `Timer`: use when a view must redraw after a one-shot delay. Store it on the owning state, read `is_elapsed()` when needed, and drop it to cancel the pending notification.
 
