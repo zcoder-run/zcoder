@@ -41,7 +41,9 @@ flowchart LR
 
 - Use `TextPopup::open_interactive` for read-only content with interactive controls. The content handles Tab, Shift-Tab, arrow navigation, and Enter or Space activation. The modal handles Escape, focus restoration, and notification on close.
 
-- `ZcContentView`: display read-only text literally with `new`. Use `from_json` to display JSON strings as decoded plain text and other JSON values as YAML. If parsing or formatting fails, display the original input. The caller owns fetching, surrounding layout, and scrolling.
+- `ZcContentView`: defaults to `ZcContentRenderMode::Md` for Markdown. Select `Mono` to show the full prepared text in the theme's monospace font without interpreting Markdown. `from_json` decodes JSON strings, formats other JSON values as YAML, and keeps the original input if parsing or formatting fails. YAML gets a code fence only in `Md` mode. The caller owns fetching, surrounding layout, and scrolling.
+
+- `VerticalScrollbar`: use for a bounded vertical scroll area with the main space view's scrollbar style. Track the scrolling element with `scroll_handle()`, reserve `WIDTH` for the gutter, and render `overlay()` after the viewport. Use symmetric vertical viewport padding if any. The run popup uses one scrollbar around the active tab's whole body, not one per `ZcContentView`.
 
 - `Timer`: use when a view must redraw after a one-shot delay. Store it on the owning state, read `is_elapsed()` when needed, and drop it to cancel the pending notification.
 

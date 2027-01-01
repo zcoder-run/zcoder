@@ -46,7 +46,7 @@ gpui_component::Root
 
 - The workspace menu is a deferred popup anchored below the title bar. The bench list and latest result have their own scroll areas.
 
-- The run details modal wraps its toolbar at narrow widths. Unavailable pills remain activatable to explain why their content is missing. The current body stays visible while another tab loads or fails.
+- The run details modal is centered and uses 80% of the workspace window's width and height, updating as the window resizes. Its toolbar wraps at narrow widths. Unavailable pills remain activatable to explain why their content is missing. The current body stays visible while another tab loads or fails.
 
 All source paths below are relative to `crates/zc-gui/src/gui/`:
 

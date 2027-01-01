@@ -4,6 +4,6 @@
 
 mod zc_content_view;
 
-pub(in crate::gui) use zc_content_view::ZcContentView;
+pub(in crate::gui) use zc_content_view::{ZcContentRenderMode, ZcContentView};
 
 // endregion: --- Modules

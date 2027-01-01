@@ -1,5 +1,5 @@
-use crate::gui::comp::ZcContentView;
-use gpui::{App, IntoElement, ParentElement, RenderOnce, Styled, Window, div};
+use crate::gui::comp::{ZcContentRenderMode, ZcContentView};
+use gpui::{App, InteractiveElement, IntoElement, ParentElement, RenderOnce, Styled, Window, div};
 use std::rc::Rc;
 use zc_router::{RunAiPrompt, RunAiPromptField, RunAiPromptMessage};
 
@@ -34,6 +34,7 @@ impl RenderOnce for AiPromptView {
 impl AiPromptView {
 	fn div_call(&self, call: &RunAiPrompt, multiple: bool) -> impl IntoElement + use<> {
 		div()
+			.id(format!("ai-prompt-call-{}", call.call_number))
 			// -- Layout
 			.flex()
 			.flex_col()
@@ -41,15 +42,19 @@ impl AiPromptView {
 			.min_w_0()
 			// -- Content
 			.children(multiple.then(|| format!("Call {}", call.call_number)))
-			.children(call.messages.iter().map(|message| self.div_message(message)))
-			.children((!call.request_fields.is_empty()).then(|| self.div_fields("Request fields", &call.request_fields)))
+			.children(call.messages.iter().enumerate().map(|(index, message)| self.div_message(index, message)))
+			.children(
+				(!call.request_fields.is_empty())
+					.then(|| self.div_fields("request-fields", "Request fields", &call.request_fields)),
+			)
 	}
 
-	fn div_message(&self, message: &RunAiPromptMessage) -> impl IntoElement + use<> {
+	fn div_message(&self, index: usize, message: &RunAiPromptMessage) -> impl IntoElement + use<> {
 		let json = message.content_json.as_str();
 		let is_json_string = json.starts_with('"');
 		let fallback = message.text.is_none() || !is_json_string;
 		div()
+			.id(format!("ai-prompt-message-{index}"))
 			// -- Layout
 			.flex()
 			.flex_col()
@@ -57,7 +62,9 @@ impl AiPromptView {
 			.min_w_0()
 			// -- Content
 			.child(message.role.clone())
-			.children(message.text.as_ref().map(|text| ZcContentView::new(text.clone())))
+			.children(message.text.as_ref().map(|text| {
+				ZcContentView::new("message-text", text.clone()).with_render_mode(ZcContentRenderMode::Mono)
+			}))
 			.children(fallback.then(|| {
 				div()
 					// -- Layout
@@ -67,13 +74,20 @@ impl AiPromptView {
 					.min_w_0()
 					// -- Content
 					.child("Stored message content")
-					.child(ZcContentView::from_json(json))
+					.child(
+						ZcContentView::from_json("stored-message-content", json)
+							.with_render_mode(ZcContentRenderMode::Mono),
+					)
 			}))
-			.children((!message.message_fields.is_empty()).then(|| self.div_fields("Message fields", &message.message_fields)))
+			.children(
+				(!message.message_fields.is_empty())
+					.then(|| self.div_fields("message-fields", "Message fields", &message.message_fields)),
+			)
 	}
 
-	fn div_fields(&self, label: &'static str, fields: &[RunAiPromptField]) -> impl IntoElement + use<> {
+	fn div_fields(&self, id: &'static str, label: &'static str, fields: &[RunAiPromptField]) -> impl IntoElement + use<> {
 		div()
+			.id(id)
 			// -- Layout
 			.flex()
 			.flex_col()
@@ -81,14 +95,17 @@ impl AiPromptView {
 			.min_w_0()
 			// -- Content
 			.child(label)
-			.children(fields.iter().map(|field| {
+			.children(fields.iter().enumerate().map(|(index, field)| {
 				div()
 					.flex()
 					.flex_col()
 					.gap_1()
 					.min_w_0()
 					.child(format!("{}:", field.name))
-					.child(ZcContentView::from_json(&field.value_json))
+					.child(
+						ZcContentView::from_json(format!("field-value-{index}"), &field.value_json)
+							.with_render_mode(ZcContentRenderMode::Mono),
+					)
 			}))
 	}
 }

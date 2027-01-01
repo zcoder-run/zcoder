@@ -1,10 +1,13 @@
 use super::bench_state::{BenchState, RunPopupContent, RunPopupFeedback, RunPopupTab};
 use crate::gui::assets::AppIcon;
-use crate::gui::comp::{ActivateControl, Bico, NextControl, Pill, PreviousControl, ZcContentView};
-use gpui::{
-	Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render, Styled, Svg, Window, div, rems,
+use crate::gui::comp::{
+	ActivateControl, Bico, NextControl, Pill, PreviousControl, VerticalScrollbar, ZcContentRenderMode, ZcContentView,
 };
-use gpui_component::scroll::ScrollableElement as _;
+use crate::gui::theme::ThemeColors;
+use gpui::{
+	Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
+	Styled, Svg, Window, div, rems,
+};
 
 #[path = "ai_prompt_view.rs"]
 mod ai_prompt_view;
@@ -14,6 +17,7 @@ use ai_prompt_view::AiPromptView;
 pub(super) struct RunPopupView {
 	focus: FocusHandle,
 	keyboard_tab: Option<RunPopupTab>,
+	body_scrollbars: [VerticalScrollbar; RunPopupTab::ORDER.len() + 1],
 
 	// -- States
 	benches: Entity<BenchState>,
@@ -22,7 +26,7 @@ pub(super) struct RunPopupView {
 /// Constructor.
 impl RunPopupView {
 	pub(super) fn new(benches: Entity<BenchState>, cx: &mut Context<Self>) -> Self {
-		Self { focus: cx.focus_handle(), keyboard_tab: None, benches }
+		Self { focus: cx.focus_handle(), keyboard_tab: None, body_scrollbars: Default::default(), benches }
 	}
 
 	pub(super) fn focus(&self) -> &FocusHandle {
@@ -47,9 +51,18 @@ impl Render for RunPopupView {
 	fn render(&mut self, _win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let state = self.benches.read(cx);
 		let popup = state.run_popup();
-		let body_id = popup.active().map_or("run-popup-empty", RunPopupTab::body_id);
+		let active = popup.active();
+		let body_id = active.map_or("run-popup-empty", RunPopupTab::body_id);
+		let scroll_index = RunPopupTab::ORDER
+			.iter()
+			.position(|&tab| Some(tab) == active)
+			.unwrap_or(RunPopupTab::ORDER.len());
+		let scrollbar = &self.body_scrollbars[scroll_index];
+		let scrollbar_color = cx.global::<ThemeColors>().base.txt_content;
 		let content = popup.content().map(|content| match content {
-			RunPopupContent::Text(text) => ZcContentView::new(text.clone()).into_any_element(),
+			RunPopupContent::Text(text) => ZcContentView::new(body_id, text.clone())
+				.with_render_mode(ZcContentRenderMode::Mono)
+				.into_any_element(),
 			RunPopupContent::AiPrompts(calls) => AiPromptView::new(calls.clone()).into_any_element(),
 		});
 		div()
@@ -70,6 +83,7 @@ impl Render for RunPopupView {
 					// -- Identity
 					.id(body_id)
 					// -- Layout
+					.relative()
 					.flex_1()
 					.min_h_0()
 					.min_w_0()
@@ -81,10 +95,15 @@ impl Render for RunPopupView {
 							.id("run-popup-text-scroll")
 							// -- Layout
 							.size_full()
+							.flex()
+							.flex_col()
+							.pr(VerticalScrollbar::WIDTH)
 							// -- Content
-							.children(content)
-							.overflow_y_scrollbar(),
-					),
+							.children(content.map(|content| div().flex_none().min_w_0().child(content)))
+							.overflow_y_scroll()
+							.track_scroll(scrollbar.scroll_handle()),
+					)
+					.child(scrollbar.overlay(scrollbar_color)),
 			)
 			// -- Behavior
 			.track_focus(&self.focus)

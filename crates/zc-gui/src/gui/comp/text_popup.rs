@@ -122,6 +122,7 @@ impl Render for TextPopup {
 	fn render(&mut self, _win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme();
 		let backdrop = theme.background.opacity(0.7);
+		let proportional_panel = self.editor || self.on_close.is_some();
 		let key_context = if self.editor {
 			EDITOR_KEY_CONTEXT
 		} else if self.on_close.is_some() {
@@ -142,11 +143,11 @@ impl Render for TextPopup {
 						.flex()
 						.items_center()
 						.justify_center()
-						.p(if self.editor { rems(0.) } else { rems(1.) })
+						.p(if proportional_panel { rems(0.) } else { rems(1.) })
 						// -- Style
 						.bg(backdrop)
 						// -- Content
-						.child(self.div_panel(content.clone(), cx))
+						.child(self.div_panel(content.clone(), proportional_panel, cx))
 						// -- Behavior
 						.occlude()
 						.key_context(key_context)
@@ -167,13 +168,13 @@ impl Render for TextPopup {
 
 /// Sub Divs
 impl TextPopup {
-	fn div_panel(&self, content: AnyView, cx: &Context<Self>) -> impl IntoElement {
+	fn div_panel(&self, content: AnyView, proportional_panel: bool, cx: &Context<Self>) -> impl IntoElement {
 		let theme = cx.theme();
 		let panel = div()
 			// -- Layout
 			.relative()
 			.min_w_0();
-		let panel = if self.editor {
+		let panel = if proportional_panel {
 			panel.w(relative(0.8)).h(relative(0.8))
 		} else {
 			panel.w_full().max_w(px(760.)).h_full().max_h(px(640.))
