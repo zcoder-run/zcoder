@@ -4,8 +4,9 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use zc_core::model::{Bench, EntityType, Id, Run};
 use zc_router::{
-	ExecCmd, ModelRpcResult, RouterClient, RouterMsgData, RunModelInfo, RunRawResponse, bench_create_numbered,
-	bench_list_active, run_latest_for_bench, run_model_info, run_raw_responses, submit_prompt,
+	ExecCmd, ModelRpcResult, RouterClient, RouterMsgData, RunAiPrompt, RunModelInfo, RunRawResponse,
+	RunTabAvailability, bench_create_numbered, bench_list_active, run_ai_prompts, run_latest_for_bench,
+	run_model_info, run_raw_responses, run_tab_availability, run_user_prompt, run_user_response, submit_prompt,
 };
 
 pub(in crate::gui) struct BenchFmc {
@@ -103,6 +104,38 @@ impl BenchFmc {
 	) -> Option<Task<BenchRpcResult<Vec<RunRawResponse>>>> {
 		self.request(app, "Could not load the raw responses in time.", async move |client| {
 			run_raw_responses(&client, run_id).await
+		})
+	}
+
+	pub(in crate::gui) fn tab_availability(
+		&self,
+		run_id: Id,
+		app: &App,
+	) -> Option<Task<BenchRpcResult<Option<RunTabAvailability>>>> {
+		self.request(app, "Could not check run detail availability in time.", async move |client| {
+			run_tab_availability(&client, run_id).await
+		})
+	}
+
+	pub(in crate::gui) fn user_prompt(&self, run_id: Id, app: &App) -> Option<Task<BenchRpcResult<Option<String>>>> {
+		self.request(app, "Could not load the user prompt in time.", async move |client| {
+			run_user_prompt(&client, run_id).await
+		})
+	}
+
+	pub(in crate::gui) fn ai_prompts(&self, run_id: Id, app: &App) -> Option<Task<BenchRpcResult<Vec<RunAiPrompt>>>> {
+		self.request(app, "Could not load the AI prompts in time.", async move |client| {
+			run_ai_prompts(&client, run_id).await
+		})
+	}
+
+	pub(in crate::gui) fn user_response(
+		&self,
+		run_id: Id,
+		app: &App,
+	) -> Option<Task<BenchRpcResult<Option<String>>>> {
+		self.request(app, "Could not load the user response in time.", async move |client| {
+			run_user_response(&client, run_id).await
 		})
 	}
 

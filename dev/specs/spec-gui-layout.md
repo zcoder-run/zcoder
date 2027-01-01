@@ -28,11 +28,16 @@ gpui_component::Root
             |-- Bench content
             |   |-- Refresh error and Retry button (when available)
             |   |-- Scrollable latest result
-            |   |   |-- Status and optional metrics, prompt, and answer or error
+            |   |   |-- Status, optional metrics, and run details button
+            |   |   |-- Prompt and answer or error
             |   |   `-- Placeholder (when there is no run to show)
             |   |-- Prompt submission error (when present)
             |   `-- Prompt textarea and Send button (when a bench is selected)
             `-- Workspace attachment error (when present)
+        `-- Run details modal (when open, overlaid on the workspace)
+            |-- User Prompt, AI Prompt, AI Response, and User Response pills
+            |-- Loading, unavailable, or retry feedback (when present)
+            `-- One scrollable content body
 ```
 
 - `app.rs` creates the component root and the `RootView` for each window. `RootView` creates both `TitleView` and `SpaceView`, but `SpaceView` renders `TitleView` inside the main pane.
@@ -41,6 +46,8 @@ gpui_component::Root
 
 - The workspace menu is a deferred popup anchored below the title bar. The bench list and latest result have their own scroll areas.
 
+- The run details modal wraps its toolbar at narrow widths. Unavailable pills remain activatable to explain why their content is missing. The current body stays visible while another tab loads or fails.
+
 All source paths below are relative to `crates/zc-gui/src/gui/`:
 
 - `app.rs` and `view/root_view.rs`: window setup and view composition.
@@ -48,6 +55,8 @@ All source paths below are relative to `crates/zc-gui/src/gui/`:
 - `view/space_view.rs`: sidebar, main pane, latest result, and prompt composer.
 
 - `view/title_view.rs` and `comp/popup.rs`: title bar, workspace menu, and popup positioning.
+
+- `view/space/run_popup_view.rs` and `comp/text_popup.rs`: run details toolbar, content, and modal interaction.
 
 ## Design Considerations
 

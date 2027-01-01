@@ -135,6 +135,26 @@ async fn run_model_rpc_stub(mut model_rpc_cmd_rx: ModelRpcCmdRx, attached_space_
 					"raw responses are not supported by the TUI test stub",
 				))));
 			}
+			ModelRpcCmd::RunTabAvailability { res_tx, .. } => {
+				res_tx.send(ModelRpcReply::RunTabAvailability(Err(ModelRpcError::custom(
+					"run tab availability is not supported by the TUI test stub",
+				))));
+			}
+			ModelRpcCmd::RunUserPrompt { res_tx, .. } => {
+				res_tx.send(ModelRpcReply::RunUserPrompt(Err(ModelRpcError::custom(
+					"user prompts are not supported by the TUI test stub",
+				))));
+			}
+			ModelRpcCmd::RunAiPrompts { res_tx, .. } => {
+				res_tx.send(ModelRpcReply::RunAiPrompts(Err(ModelRpcError::custom(
+					"AI prompts are not supported by the TUI test stub",
+				))));
+			}
+			ModelRpcCmd::RunUserResponse { res_tx, .. } => {
+				res_tx.send(ModelRpcReply::RunUserResponse(Err(ModelRpcError::custom(
+					"user responses are not supported by the TUI test stub",
+				))));
+			}
 			ModelRpcCmd::AgentListVisible { res_tx, .. } => {
 				res_tx.send(ModelRpcReply::AgentListVisible(Err(ModelRpcError::custom(
 					"agent listing is not supported by the TUI test stub",

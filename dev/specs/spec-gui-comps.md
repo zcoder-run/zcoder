@@ -39,10 +39,14 @@ flowchart LR
 
 - `TextPopup`: use for modal text or an editor that needs a backdrop and focus restoration. Use `open` for read-only content with keyboard dismissal, and `open_editor` when typing keys such as Enter and Space must remain available to the editor.
 
+- Use `TextPopup::open_interactive` for read-only content with interactive controls. The content handles Tab, Shift-Tab, arrow navigation, and Enter or Space activation. The modal handles Escape, focus restoration, and notification on close.
+
+- `ZcContentView`: display prepared read-only text literally. The caller owns fetching, layout of surrounding content, and scrolling.
+
 - `Timer`: use when a view must redraw after a one-shot delay. Store it on the owning state, read `is_elapsed()` when needed, and drop it to cancel the pending notification.
 
 ## Design Considerations
 
-- In the run UI, the status row uses icon-only `Bico` controls to stay compact. The popup toolbar uses labeled `Pill` tabs for `prompt` and `response` so readers do not have to interpret the icons. Both share icon and tooltip definitions, but only the pills use a solid selected surface.
+- The run status row uses an icon-only `Bico` for details. The popup uses four labeled `Pill` tabs and a solid selected surface. Unavailable styling is independent of activation so a pill can explain why its content is missing.
 
 - Prefer an anchored `popup` for local choices and `TextPopup` for content that needs modal focus. This keeps lightweight menus from taking over keyboard interaction.

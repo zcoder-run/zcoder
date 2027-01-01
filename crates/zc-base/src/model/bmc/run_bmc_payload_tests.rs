@@ -268,6 +268,48 @@ async fn test_model_run_bmc_latest_for_bench_and_archived_ownership() -> Result<
 	Ok(())
 }
 
+#[tokio::test]
+async fn test_model_run_bmc_tab_reads_preserve_text_and_scope() -> Result<()> {
+	// -- Setup & Fixtures
+	let mm = ModelManager::new()?;
+	let fixture = run_create_fixture(&mm).await?;
+	let space_id = fixture.space_id;
+	let prompt = "  user prompt\n";
+	let id = RunBmc::create(
+		&mm,
+		RunForCreate { prompt: Some(prompt.into()), answer: Some(" \n\t".into()), ..fixture },
+	)
+	.await?;
+
+	// -- Exec
+	let initial = RunBmc::tab_availability(&mm, space_id, id).await?.ok_or("Should find run metadata")?;
+	let stored_prompt = RunBmc::user_prompt(&mm, space_id, id).await?;
+	let blank_response = RunBmc::user_response(&mm, space_id, id).await?;
+	let answer = "\nprocessed response \t";
+	RunBmc::update(
+		&mm,
+		id,
+		RunForUpdate { answer: Some(answer.into()), end: Some(zc_core::model::EpochUs::now()), ..Default::default() },
+	)
+	.await?;
+	let finished = RunBmc::tab_availability(&mm, space_id, id).await?.ok_or("Should find run metadata")?;
+
+	// -- Check
+	assert!(initial.user_prompt && initial.user_response);
+	assert!(!initial.ai_prompt && !initial.ai_response && !initial.finished);
+	assert_eq!(stored_prompt.as_deref(), Some(prompt));
+	assert!(blank_response.is_none());
+	assert!(finished.finished);
+	assert_eq!(RunBmc::user_response(&mm, space_id, id).await?.as_deref(), Some(answer));
+	for (space, run) in [(Id::default(), id), (space_id, Id::default())] {
+		assert!(RunBmc::tab_availability(&mm, space, run).await?.is_none());
+		assert!(RunBmc::user_prompt(&mm, space, run).await?.is_none());
+		assert!(RunBmc::user_response(&mm, space, run).await?.is_none());
+		assert!(RunBmc::ai_prompt_payloads(&mm, space, run).await?.is_empty());
+	}
+	Ok(())
+}
+
 // region:    --- Test Support
 
 fn take_events(receiver: &mut Receiver<ModelChangeEvent>, ids: &[Id]) -> Result<Vec<ModelChangeEvent>> {

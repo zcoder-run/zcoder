@@ -250,6 +250,36 @@ async fn test_model_air_bmc_run_and_air_writes_touch_bench_without_editing_it() 
 	Ok(())
 }
 
+#[tokio::test]
+async fn test_model_run_bmc_ai_prompt_payloads_keep_call_gaps() -> Result<()> {
+	// -- Setup & Fixtures
+	use genai::chat::{ChatMessage, ChatRequest};
+
+	let mm = ModelManager::new()?;
+	let fixture = run_create_fixture(&mm).await?;
+	let space_id = fixture.space_id;
+	let run_id = RunBmc::create(&mm, fixture).await?;
+	let first = serde_json::to_string(&ChatRequest::from_messages(vec![ChatMessage::user("first")]))?;
+	let third = serde_json::to_string(&ChatRequest::from_messages(vec![ChatMessage::user("third")]))?;
+	for (prompt_json, answer_json) in [(Some(first.clone()), None), (None, Some("not decoded".into())), (Some(third.clone()), None)] {
+		let mut input = air_for_create(run_id);
+		input.prompt_json = prompt_json;
+		input.answer_json = answer_json;
+		AixcBmc::create(&mm, input).await?;
+	}
+
+	// -- Exec
+	let prompts = RunBmc::ai_prompt_payloads(&mm, space_id, run_id).await?;
+	let tabs = RunBmc::tab_availability(&mm, space_id, run_id).await?.ok_or("Should find run metadata")?;
+
+	// -- Check
+	assert_eq!(prompts, [(1, first), (3, third)]);
+	assert!(tabs.ai_prompt && tabs.ai_response);
+	assert!(!tabs.user_prompt && !tabs.user_response);
+	assert!(RunBmc::ai_prompt_payloads(&mm, Id::default(), run_id).await?.is_empty());
+	Ok(())
+}
+
 // region:    --- Test Support
 
 async fn assert_bench_activity(mm: &ModelManager, bench_id: Id, touched: bool) -> Result<()> {

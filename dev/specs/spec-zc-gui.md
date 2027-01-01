@@ -184,9 +184,9 @@ sequenceDiagram
 
 - `SpaceNavView`: bench list sidebar with a create button.
 
-- `RunPopupView`: modal text popup for the run prompt or raw responses.
+- `RunPopupView`: interactive modal for User Prompt, AI Prompt, AI Response, and User Response. It reads live tab state and delegates activation to `BenchState`. `AiPromptView` lays out calls, roles, and stored fields; `ZcContentView` displays literal text without owning a scrollbar.
 
-- `BenchState`: benches, selection, latest run, raw responses, refresh, submission, and errors; created per `SpaceView`.
+- `BenchState`: benches, selection, latest run, refresh, submission, errors, and grouped run-popup state; created per `SpaceView`.
 
 - `SpaceCatalogState`: catalog entries and status; created once in `run_app` and shared across windows.
 
@@ -195,6 +195,16 @@ sequenceDiagram
 - `SpaceCatalogFmc`: process-wide FMC bound to the app-control client; queries the catalog with a 5 second timeout and retries after failure.
 
 The rendered hierarchy is detailed in `dev/specs/spec-gui-layout.md`.
+
+### Run Details Lifecycle
+
+- `BenchFmc` exposes workspace-scoped availability and per-tab reads. The latest-run display does not preload popup content.
+
+- The popup checks availability before choosing an opening body. It tries AI Response, User Prompt, User Response, and AI Prompt in that order, advancing on absence but not on read failure.
+
+- `BenchState` caches bodies for the displayed run. A refresh marks cached entries stale without clearing visible content. Only the active body or an explicitly requested body is refreshed while the popup is open; inactive bodies are loaded when activated.
+
+- Dismissal stops scheduling body refreshes while preserving the cache for the same run and connection. Bench or run replacement and disconnection clear the cache. Request identity, revision, and current tab intent prevent obsolete replies from replacing visible content.
 
 ### Module Layout
 

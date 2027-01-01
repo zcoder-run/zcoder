@@ -551,6 +551,59 @@ mod uds_tests {
 	}
 
 	#[tokio::test]
+	async fn test_router_client_run_ai_prompts_uses_attached_workspace() -> Result<()> {
+		// -- Setup & Fixtures
+		use crate::{RunAiPrompt, RunAiPromptField, RunAiPromptMessage, run_ai_prompts};
+
+		let (socket_path, _watch, mut rpc_rx, _model_tx) =
+			start_server("zc-router-test-uds-ai-prompts.sock", Arc::new(PathStubResolver)).await?;
+		let owner = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-a")).await?;
+		let other = RouterClient::uds(&socket_path, ClientInfo::from_space_dir("/home/dev/zc-b")).await?;
+		let owner_space = owner.space_id().ok_or("Should have owner workspace")?;
+		assert_ne!(other.space_id(), Some(owner_space));
+		let run_id = Id::try_from("00000000-0000-0000-0000-000000000006".to_string())?;
+		let expected = vec![RunAiPrompt {
+			call_number: 3,
+			messages: vec![RunAiPromptMessage {
+				role: "user".into(),
+				text: Some("  prompt\n".into()),
+				content_json: r#"["  prompt\n", {"kind":"tool"}]"#.into(),
+				message_fields: vec![],
+			}],
+			request_fields: vec![RunAiPromptField {
+				name: "system".into(),
+				value_json: r#""system instructions""#.into(),
+			}],
+		}];
+		let stored = expected.clone();
+		tokio::spawn(async move {
+			while let Ok(ModelRpcCmd::RunAiPrompts { space_id, run_id: target, res_tx }) = rpc_rx.recv().await {
+				let prompts = if space_id == Some(owner_space) && target == run_id {
+					stored.clone()
+				} else {
+					Vec::new()
+				};
+				res_tx.send(ModelRpcReply::RunAiPrompts(Ok(prompts)));
+			}
+		});
+
+		// -- Exec
+		let wait = Duration::from_secs(1);
+		let prompts = tokio::time::timeout(wait, run_ai_prompts(&owner, run_id)).await??;
+		let mut msg = RouterMsg::new(RouterMsgData::ModelRpcReq(crate::ModelRpcReq::RunAiPrompts { run_id }));
+		msg.space_id = owner_space;
+		let (res_tx, res_rx) = new_once("test_ai_prompts_attached_workspace");
+		other.register_pending(msg.msg_id, res_tx)?;
+		other.send(msg).await?;
+		let reply = tokio::time::timeout(wait, res_rx.recv()).await??;
+
+		// -- Check
+		assert_eq!(prompts, expected);
+		assert!(matches!(reply, ModelRpcReply::RunAiPrompts(Ok(prompts)) if prompts.is_empty()));
+		Ok(())
+	}
+
+	#[tokio::test]
 	async fn test_router_client_uds_agent_operations_use_assigned_space() -> Result<()> {
 		// -- Setup & Fixtures
 		use crate::{ModelRpcReq, agent_get_visible, agent_list_visible, agent_update_main_tmpl};

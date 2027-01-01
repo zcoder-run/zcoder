@@ -47,6 +47,18 @@ pub enum ModelRpcReq {
 	RunModelInfo {
 		run_id: Id,
 	},
+	RunTabAvailability {
+		run_id: Id,
+	},
+	RunUserPrompt {
+		run_id: Id,
+	},
+	RunAiPrompts {
+		run_id: Id,
+	},
+	RunUserResponse {
+		run_id: Id,
+	},
 }
 
 impl ModelRpcReq {
@@ -89,6 +101,26 @@ impl ModelRpcReq {
 				res_tx,
 			},
 			ModelRpcReq::RunModelInfo { run_id } => ModelRpcCmd::RunModelInfo {
+				space_id,
+				run_id,
+				res_tx,
+			},
+			ModelRpcReq::RunTabAvailability { run_id } => ModelRpcCmd::RunTabAvailability {
+				space_id,
+				run_id,
+				res_tx,
+			},
+			ModelRpcReq::RunUserPrompt { run_id } => ModelRpcCmd::RunUserPrompt {
+				space_id,
+				run_id,
+				res_tx,
+			},
+			ModelRpcReq::RunAiPrompts { run_id } => ModelRpcCmd::RunAiPrompts {
+				space_id,
+				run_id,
+				res_tx,
+			},
+			ModelRpcReq::RunUserResponse { run_id } => ModelRpcCmd::RunUserResponse {
 				space_id,
 				run_id,
 				res_tx,
@@ -187,6 +219,30 @@ pub enum ModelRpcCmd {
 		run_id: Id,
 		res_tx: OnceTx<ModelRpcReply>,
 	},
+
+	RunTabAvailability {
+		space_id: Option<Id>,
+		run_id: Id,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
+
+	RunUserPrompt {
+		space_id: Option<Id>,
+		run_id: Id,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
+
+	RunAiPrompts {
+		space_id: Option<Id>,
+		run_id: Id,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
+
+	RunUserResponse {
+		space_id: Option<Id>,
+		run_id: Id,
+		res_tx: OnceTx<ModelRpcReply>,
+	},
 }
 
 /// Reply payload returned for a [`ModelRpcCmd`].
@@ -212,6 +268,45 @@ pub enum ModelRpcReply {
 	AgentGetVisible(ModelRpcResult<Option<Agent>>),
 	AgentUpdateMainTmpl(ModelRpcResult<Option<Agent>>),
 	RunModelInfo(ModelRpcResult<Option<RunModelInfo>>),
+	RunTabAvailability(ModelRpcResult<Option<RunTabAvailability>>),
+	RunUserPrompt(ModelRpcResult<Option<String>>),
+	RunAiPrompts(ModelRpcResult<Vec<RunAiPrompt>>),
+	RunUserResponse(ModelRpcResult<Option<String>>),
+}
+
+/// Candidate availability based on stored references, not decoded tab content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunTabAvailability {
+	pub user_prompt: bool,
+	pub ai_prompt: bool,
+	pub ai_response: bool,
+	pub user_response: bool,
+	pub finished: bool,
+}
+
+/// One stored application chat request, retaining its original call number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunAiPrompt {
+	pub call_number: i64,
+	pub messages: Vec<RunAiPromptMessage>,
+	pub request_fields: Vec<RunAiPromptField>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunAiPromptMessage {
+	pub role: String,
+	pub text: Option<String>,
+
+	/// Complete message content, including parts that have no plain-text representation.
+	pub content_json: String,
+	pub message_fields: Vec<RunAiPromptField>,
+}
+
+/// JSON strings retain arbitrary field values without requiring a self-describing wire format.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunAiPromptField {
+	pub name: String,
+	pub value_json: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -380,6 +475,42 @@ pub async fn run_raw_responses(client: &RouterClient, run_id: Id) -> ModelRpcRes
 	match request(client, ModelRpcReq::RunRawResponses { run_id }, res_tx, res_rx).await? {
 		ModelRpcReply::RunRawResponses(reply) => reply,
 		_ => Err(ModelRpcError::custom("unexpected reply for run_raw_responses")),
+	}
+}
+
+/// Reads tab availability hints for a run in the attached workspace.
+pub async fn run_tab_availability(client: &RouterClient, run_id: Id) -> ModelRpcResult<Option<RunTabAvailability>> {
+	let (res_tx, res_rx) = new_once("model_rpc_run_tab_availability");
+	match request(client, ModelRpcReq::RunTabAvailability { run_id }, res_tx, res_rx).await? {
+		ModelRpcReply::RunTabAvailability(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for run_tab_availability")),
+	}
+}
+
+/// Reads the original user prompt for a run in the attached workspace.
+pub async fn run_user_prompt(client: &RouterClient, run_id: Id) -> ModelRpcResult<Option<String>> {
+	let (res_tx, res_rx) = new_once("model_rpc_run_user_prompt");
+	match request(client, ModelRpcReq::RunUserPrompt { run_id }, res_tx, res_rx).await? {
+		ModelRpcReply::RunUserPrompt(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for run_user_prompt")),
+	}
+}
+
+/// Reads stored application chat requests in call order for a run in the attached workspace.
+pub async fn run_ai_prompts(client: &RouterClient, run_id: Id) -> ModelRpcResult<Vec<RunAiPrompt>> {
+	let (res_tx, res_rx) = new_once("model_rpc_run_ai_prompts");
+	match request(client, ModelRpcReq::RunAiPrompts { run_id }, res_tx, res_rx).await? {
+		ModelRpcReply::RunAiPrompts(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for run_ai_prompts")),
+	}
+}
+
+/// Reads the processed user response for a run in the attached workspace.
+pub async fn run_user_response(client: &RouterClient, run_id: Id) -> ModelRpcResult<Option<String>> {
+	let (res_tx, res_rx) = new_once("model_rpc_run_user_response");
+	match request(client, ModelRpcReq::RunUserResponse { run_id }, res_tx, res_rx).await? {
+		ModelRpcReply::RunUserResponse(reply) => reply,
+		_ => Err(ModelRpcError::custom("unexpected reply for run_user_response")),
 	}
 }
 

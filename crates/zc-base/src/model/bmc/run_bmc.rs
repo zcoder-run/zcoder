@@ -146,6 +146,68 @@ impl RunBmc {
 		mm.db().fetch_first(&sql, (space_id, bench_id)).await
 	}
 
+	/// Reports candidate availability without loading the stored payload bodies.
+	pub(crate) async fn tab_availability(
+		mm: &ModelManager,
+		space_id: Id,
+		run_id: Id,
+	) -> Result<Option<StoredRunTabAvailability>> {
+		mm.db()
+			.fetch_first(
+				"SELECT r.prompt_uc_id IS NOT NULL AS user_prompt,
+				        EXISTS (SELECT 1 FROM aixc AS x WHERE x.run_id = r.id
+				                AND x.prompt_uc_id IS NOT NULL) AS ai_prompt,
+				        EXISTS (SELECT 1 FROM aixc AS x WHERE x.run_id = r.id
+				                AND x.answer_uc_id IS NOT NULL) AS ai_response,
+				        r.answer_uc_id IS NOT NULL AS user_response,
+				        (r.end IS NOT NULL OR r.end_state IS NOT NULL) AS finished
+				 FROM run AS r WHERE r.space_id = ?1 AND r.id = ?2",
+				(space_id, run_id),
+			)
+			.await
+	}
+
+	/// Reads only the submitted text for a run in the requested workspace.
+	pub(crate) async fn user_prompt(mm: &ModelManager, space_id: Id, run_id: Id) -> Result<Option<String>> {
+		read_tab_text(
+			mm,
+			space_id,
+			run_id,
+			"SELECT p.content FROM run AS r JOIN ucontent AS p ON p.id = r.prompt_uc_id
+			 WHERE r.space_id = ?1 AND r.id = ?2",
+		)
+		.await
+	}
+
+	/// Reads only the processed answer for a run in the requested workspace.
+	pub(crate) async fn user_response(mm: &ModelManager, space_id: Id, run_id: Id) -> Result<Option<String>> {
+		read_tab_text(
+			mm,
+			space_id,
+			run_id,
+			"SELECT a.content FROM run AS r JOIN ucontent AS a ON a.id = r.answer_uc_id
+			 WHERE r.space_id = ?1 AND r.id = ?2",
+		)
+		.await
+	}
+
+	/// Reads the stored chat requests in original call order for a run in the requested workspace.
+	pub(crate) async fn ai_prompt_payloads(mm: &ModelManager, space_id: Id, run_id: Id) -> Result<Vec<(i64, String)>> {
+		let rows: Vec<StoredRunPrompt> = mm
+			.db()
+			.fetch_all(
+				"SELECT x.idx AS call_number, p.content AS prompt_json
+				 FROM run AS r
+				 JOIN aixc AS x ON x.run_id = r.id
+				 JOIN ucontent AS p ON p.id = x.prompt_uc_id
+				 WHERE r.space_id = ?1 AND r.id = ?2
+				 ORDER BY x.idx ASC",
+				(space_id, run_id),
+			)
+			.await?;
+		Ok(rows.into_iter().map(|row| (row.call_number, row.prompt_json)).collect())
+	}
+
 	/// Reads only the model metadata from the latest AI call in the requested workspace.
 	pub(crate) async fn model_names(
 		mm: &ModelManager,
@@ -210,6 +272,31 @@ impl RunBmc {
 // endregion: --- Bmc
 
 // region:    --- Support
+
+#[derive(SqliteFromRow)]
+pub(crate) struct StoredRunTabAvailability {
+	pub(crate) user_prompt: bool,
+	pub(crate) ai_prompt: bool,
+	pub(crate) ai_response: bool,
+	pub(crate) user_response: bool,
+	pub(crate) finished: bool,
+}
+
+#[derive(SqliteFromRow)]
+struct StoredRunText {
+	content: Option<String>,
+}
+
+#[derive(SqliteFromRow)]
+struct StoredRunPrompt {
+	call_number: i64,
+	prompt_json: String,
+}
+
+async fn read_tab_text(mm: &ModelManager, space_id: Id, run_id: Id, sql: &str) -> Result<Option<String>> {
+	let row: Option<StoredRunText> = mm.db().fetch_first(sql, (space_id, run_id)).await?;
+	Ok(row.and_then(|row| row.content).filter(|text| !text.trim().is_empty()))
+}
 
 #[derive(SqliteFromRow)]
 struct StoredRunModel {

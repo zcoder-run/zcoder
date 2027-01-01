@@ -1,48 +1,43 @@
-use super::bench_state::BenchState;
+use super::bench_state::{BenchState, RunPopupContent, RunPopupFeedback, RunPopupTab};
 use crate::gui::assets::AppIcon;
-use crate::gui::comp::{Bico, Pill};
+use crate::gui::comp::{ActivateControl, Bico, NextControl, Pill, PreviousControl, ZcContentView};
 use gpui::{
-	App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Svg, Window,
-	div, rems,
+	Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render, Styled, Svg, Window, div, rems,
 };
 use gpui_component::scroll::ScrollableElement as _;
-use zc_core::model::Id;
-use zc_router::RunRawResponse;
+
+#[path = "ai_prompt_view.rs"]
+mod ai_prompt_view;
+
+use ai_prompt_view::AiPromptView;
 
 pub(super) struct RunPopupView {
-	run_id: Id,
-	tab: RunPopupTab,
-	text: SharedString,
+	focus: FocusHandle,
+	keyboard_tab: Option<RunPopupTab>,
 
 	// -- States
 	benches: Entity<BenchState>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum RunPopupTab {
-	Prompt,
-	Response,
-}
-
 /// Constructor.
 impl RunPopupView {
-	pub(super) fn new(benches: Entity<BenchState>, run_id: Id, tab: RunPopupTab, app: &App) -> Option<Self> {
-		let text = tab.text(benches.read(app), run_id)?;
-		Some(Self {
-			run_id,
-			tab,
-			text,
-			benches,
-		})
+	pub(super) fn new(benches: Entity<BenchState>, cx: &mut Context<Self>) -> Self {
+		Self { focus: cx.focus_handle(), keyboard_tab: None, benches }
+	}
+
+	pub(super) fn focus(&self) -> &FocusHandle {
+		&self.focus
 	}
 }
 
 /// Shared controls for the run status row and popup toolbar.
 impl RunPopupTab {
-	pub(super) fn is_available(self, state: &BenchState) -> bool {
+	fn body_id(self) -> &'static str {
 		match self {
-			Self::Prompt => available_prompt(state.run().and_then(|run| run.prompt.as_deref())).is_some(),
-			Self::Response => !state.raw_responses().is_empty(),
+			Self::UserPrompt => "run-popup-user-prompt",
+			Self::AiPrompt => "run-popup-ai-prompt",
+			Self::AiResponse => "run-popup-ai-response",
+			Self::UserResponse => "run-popup-user-response",
 		}
 	}
 }
@@ -50,11 +45,16 @@ impl RunPopupTab {
 /// Rendering.
 impl Render for RunPopupView {
 	fn render(&mut self, _win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-		let body_id = match self.tab {
-			RunPopupTab::Prompt => "run-popup-prompt-body",
-			RunPopupTab::Response => "run-popup-response-body",
-		};
+		let state = self.benches.read(cx);
+		let popup = state.run_popup();
+		let body_id = popup.active().map_or("run-popup-empty", RunPopupTab::body_id);
+		let content = popup.content().map(|content| match content {
+			RunPopupContent::Text(text) => ZcContentView::new(text.clone()).into_any_element(),
+			RunPopupContent::AiPrompts(calls) => AiPromptView::new(calls.clone()).into_any_element(),
+		});
 		div()
+			// -- Identity
+			.id("run-popup-content")
 			// -- Layout
 			.size_full()
 			.min_h_0()
@@ -64,6 +64,7 @@ impl Render for RunPopupView {
 			.gap_2()
 			// -- Content
 			.child(self.div_toolbar(cx))
+			.children(self.div_feedback(state))
 			.child(
 				div()
 					// -- Identity
@@ -81,32 +82,88 @@ impl Render for RunPopupView {
 							// -- Layout
 							.size_full()
 							// -- Content
-							.child(self.text.clone())
+							.children(content)
 							.overflow_y_scrollbar(),
 					),
 			)
+			// -- Behavior
+			.track_focus(&self.focus)
+			.on_action(cx.listener(|this, _: &NextControl, _, cx| {
+				cx.stop_propagation();
+				this.move_tab_focus(1, cx);
+			}))
+			.on_action(cx.listener(|this, _: &PreviousControl, _, cx| {
+				cx.stop_propagation();
+				this.move_tab_focus(-1, cx);
+			}))
+			.on_action(cx.listener(|this, _: &ActivateControl, _, cx| {
+				cx.stop_propagation();
+				let tab = this.keyboard_tab.or(this.benches.read(cx).run_popup().active()).unwrap_or(RunPopupTab::UserPrompt);
+				this.select_tab(tab, cx);
+			}))
 	}
 }
 
 /// Sub Divs
 impl RunPopupView {
 	fn div_toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
-		let state = self.benches.read(cx);
-		let current_run = state.run().is_some_and(|run| run.id == self.run_id);
+		let popup = self.benches.read(cx).run_popup();
 		div()
 			// -- Layout
 			.flex()
 			.flex_none()
-			.h(rems(Pill::HEIGHT_REM))
+			.flex_wrap()
 			.items_center()
 			.gap_1()
 			.pr(rems(Bico::SIZE_REM + 0.3))
 			// -- Content
-			.children([RunPopupTab::Prompt, RunPopupTab::Response].map(|tab| {
-				let selected = self.tab == tab;
-				tab.pill(selected, selected || (current_run && tab.is_available(state)))
-					.on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)))
+			.children(RunPopupTab::ORDER.map(|tab| {
+				tab.pill(popup.active() == Some(tab))
+					.unavailable(popup.is_unavailable(tab))
+					.keyboard_focused(self.keyboard_tab == Some(tab))
+					.on_click(cx.listener(move |this, _, win, cx| {
+						win.focus(&this.focus, cx);
+						this.keyboard_tab = None;
+						this.select_tab(tab, cx);
+					}))
 			}))
+	}
+
+	fn div_feedback(&self, state: &BenchState) -> Option<impl IntoElement + use<>> {
+		let popup = state.run_popup();
+		let finished = popup.finished(state.run().is_some_and(|run| {
+			run.end.is_some() || run.end_state.is_some() || run.error.is_some()
+		}));
+		let tab_message = popup.feedback().map(|(tab, feedback)| match feedback {
+			RunPopupFeedback::Loading => format!("Loading {}...", tab.label()),
+			RunPopupFeedback::Missing => tab.missing_message(finished).to_owned(),
+			RunPopupFeedback::Error(error) => format!("{}: {error} Select this tab to retry.", tab.label()),
+		});
+		let availability_error = popup.availability_error().map(|error| format!("{error} Select a tab to retry."));
+		let empty = if popup.content().is_none() && tab_message.is_none() && availability_error.is_none() {
+			Some(if popup.checking_availability() {
+				"Checking run details..."
+			} else if finished {
+				"No run details available."
+			} else {
+				"Not completed yet"
+			})
+		} else {
+			None
+		};
+		(tab_message.is_some() || availability_error.is_some() || empty.is_some()).then(|| {
+			div()
+				// -- Layout
+				.flex()
+				.flex_col()
+				.flex_none()
+				// -- Style
+				.text_sm()
+				// -- Content
+				.children(tab_message)
+				.children(availability_error)
+				.children(empty)
+		})
 	}
 }
 
@@ -115,71 +172,54 @@ impl RunPopupView {
 /// Tab selection.
 impl RunPopupView {
 	fn select_tab(&mut self, tab: RunPopupTab, cx: &mut Context<Self>) {
-		if self.tab != tab
-			&& let Some(text) = tab.text(self.benches.read(cx), self.run_id)
-		{
-			self.tab = tab;
-			self.text = text;
-			cx.notify();
-		}
+		self.benches.update(cx, |state, cx| state.activate_run_popup_tab(tab, cx));
+		cx.notify();
+	}
+
+	fn move_tab_focus(&mut self, direction: isize, cx: &mut Context<Self>) {
+		let order = RunPopupTab::ORDER;
+		let current = self.keyboard_tab.or(self.benches.read(cx).run_popup().active());
+		self.keyboard_tab = Some(match current.and_then(|tab| order.iter().position(|&item| item == tab)) {
+			Some(index) => order[(index as isize + direction).rem_euclid(order.len() as isize) as usize],
+			None if direction < 0 => RunPopupTab::UserResponse,
+			None => RunPopupTab::UserPrompt,
+		});
+		cx.notify();
 	}
 }
 
 /// Control presentation.
 impl RunPopupTab {
-	fn pill(self, selected: bool, available: bool) -> Pill {
-		let (id, label, tooltip, icon) = self.control();
+	fn pill(self, selected: bool) -> Pill {
+		let (id, tooltip, icon) = self.control();
 		Pill::new(id, selected)
 			.with_icon(icon)
-			.with_label(label)
+			.with_label(self.label())
 			.tooltip(tooltip)
-			.disabled(!available)
 	}
 
-	fn control(self) -> (&'static str, &'static str, &'static str, Svg) {
+	fn control(self) -> (&'static str, &'static str, Svg) {
 		match self {
-			Self::Prompt => (
-				"show-run-prompt",
-				"prompt",
-				"Show submitted prompt",
-				AppIcon::run_prompt(),
-			),
-			Self::Response => (
-				"show-run-responses",
-				"response",
-				"Show raw responses",
-				AppIcon::run_response(),
-			),
+			Self::UserPrompt => ("show-user-prompt", "Show submitted prompt", AppIcon::run_prompt()),
+			Self::AiPrompt => ("show-ai-prompt", "Show stored AI requests", AppIcon::run_prompt()),
+			Self::AiResponse => ("show-ai-response", "Show raw responses", AppIcon::run_response()),
+			Self::UserResponse => ("show-user-response", "Show processed answer", AppIcon::run_response()),
 		}
 	}
 }
 
 /// Run-scoped text.
 impl RunPopupTab {
-	fn text(self, state: &BenchState, run_id: Id) -> Option<SharedString> {
-		let run = state.run().filter(|run| run.id == run_id)?;
-		match self {
-			Self::Prompt => available_prompt(run.prompt.as_deref()).map(SharedString::from),
-			Self::Response => format_raw_responses(state.raw_responses()).map(SharedString::from),
+	fn missing_message(self, finished: bool) -> &'static str {
+		if !finished {
+			return "Not completed yet";
 		}
-	}
-}
-
-pub(super) fn available_prompt(prompt: Option<&str>) -> Option<&str> {
-	prompt.filter(|text| !text.trim().is_empty())
-}
-
-pub(super) fn format_raw_responses(responses: &[RunRawResponse]) -> Option<String> {
-	match responses {
-		[] => None,
-		[response] => Some(response.raw_text.clone()),
-		_ => Some(
-			responses
-				.iter()
-				.map(|response| format!("Call {}\n\n{}", response.call_number, response.raw_text))
-				.collect::<Vec<_>>()
-				.join("\n\n"),
-		),
+		match self {
+			Self::UserPrompt => "No submitted prompt available.",
+			Self::AiPrompt => "No stored AI prompt available.",
+			Self::AiResponse => "No raw AI response available.",
+			Self::UserResponse => "No final response available",
+		}
 	}
 }
 

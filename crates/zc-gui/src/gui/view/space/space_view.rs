@@ -1,7 +1,7 @@
 use super::super::agent::AgentsDialogView;
 use super::super::title_view::TitleView;
 use super::bench_state::{BenchState, BenchStateEvent};
-use super::run_popup_view::{RunPopupTab, RunPopupView};
+use super::run_popup_view::RunPopupView;
 use super::space_nav_view::SpaceNavView;
 use crate::gui::assets::AppIcon;
 use crate::gui::comp::{Bico, TextPopup};
@@ -63,7 +63,7 @@ impl SpaceView {
 		let bench_subscription = cx.subscribe_in(&benches, win, |this, _, event, win, cx| {
 			let editor_open = this.text_popup.read(cx).is_editor();
 			let close_popup = match event {
-				BenchStateEvent::WorkspaceDisconnected => editor_open,
+				BenchStateEvent::WorkspaceDisconnected => true,
 				BenchStateEvent::SelectionChanged | BenchStateEvent::DisplayedRunChanged => !editor_open,
 				BenchStateEvent::PromptAccepted(_) => false,
 			};
@@ -144,7 +144,8 @@ impl SpaceView {
 			return;
 		}
 		let content = cx.new(|cx| AgentsDialogView::new(client, runtime, win, cx));
-		self.text_popup.update(cx, |popup, cx| popup.open_editor(content.into(), win, cx));
+		self.text_popup
+			.update(cx, |popup, cx| popup.open_editor(content.into(), win, cx));
 	}
 }
 
@@ -262,9 +263,7 @@ impl SpaceView {
 			.map(|prompt| self.div_run_block(colors.bar_prompt, prompt.clone()));
 		let work = run.map(|run| {
 			let run_id = run.id;
-			let details_tab = [RunPopupTab::Response, RunPopupTab::Prompt]
-				.into_iter()
-				.find(|tab| tab.is_available(state));
+			let can_show_details = state.connected();
 			let running = run.end.is_none() && run.end_state.is_none() && run.error.is_none();
 			let status = if run.error.is_some() {
 				"Run failed."
@@ -321,11 +320,9 @@ impl SpaceView {
 							.child(
 								Bico::svg("show-run-details", AppIcon::run_response(), false, cx)
 									.tooltip("Show run details")
-									.disabled(details_tab.is_none())
+									.disabled(!can_show_details)
 									.on_click(cx.listener(move |this, _, win, cx| {
-										if let Some(tab) = details_tab {
-										this.show_run_popup(run_id, tab, win, cx);
-										}
+										this.show_run_popup(run_id, win, cx);
 									})),
 							),
 					),
@@ -589,11 +586,25 @@ fn format_run_metrics(
 
 /// Run text actions.
 impl SpaceView {
-	fn show_run_popup(&self, run_id: Id, tab: RunPopupTab, win: &mut Window, cx: &mut Context<Self>) {
-		if let Some(view) = RunPopupView::new(self.benches.clone(), run_id, tab, cx) {
-			let content = cx.new(|_| view);
-			self.text_popup.update(cx, |popup, cx| popup.open(content.into(), win, cx));
+	fn show_run_popup(&self, run_id: Id, win: &mut Window, cx: &mut Context<Self>) {
+		if self.text_popup.read(cx).is_open() || !self.benches.update(cx, |state, cx| state.open_run_popup(run_id, cx))
+		{
+			return;
 		}
+		let content = cx.new(|cx| RunPopupView::new(self.benches.clone(), cx));
+		let focus = content.read(cx).focus().clone();
+		let benches = self.benches.downgrade();
+		self.text_popup.update(cx, |popup, cx| {
+			popup.open_interactive(
+				content.into(),
+				&focus,
+				move |app| {
+					let _ = benches.update(app, BenchState::close_run_popup);
+				},
+				win,
+				cx,
+			);
+		});
 	}
 }
 
@@ -605,7 +616,7 @@ impl SpaceView {
 mod tests {
 	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
-	use super::super::run_popup_view::{available_prompt, format_raw_responses};
+	use super::super::bench_state::{available_prompt_for_run_popup as available_prompt, format_raw_responses};
 	use super::{ScrollThumb, format_run_metrics};
 	use gpui::px;
 	use zc_router::{RunModelInfo, RunModelRates, RunRawResponse};

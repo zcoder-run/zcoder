@@ -1,8 +1,10 @@
 use crate::model::{AgentBmc, AixcBmc, BenchBmc, Id, ListSpaceOptions, ModelManager, RunBmc, SpaceBmc, get_model_manager};
+use genai::chat::MessageContent;
+use serde_json::{Map, Value};
 use std::sync::LazyLock;
 use zc_router::{
-	ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, ModelRpcResult, RunModelInfo, RunModelRates,
-	RunRawResponse, WorkspaceCatalogEntry,
+	ModelRpcCmd, ModelRpcCmdRx, ModelRpcError, ModelRpcReply, ModelRpcResult, RunAiPrompt, RunAiPromptField,
+	RunAiPromptMessage, RunModelInfo, RunModelRates, RunRawResponse, RunTabAvailability, WorkspaceCatalogEntry,
 };
 
 // region:    --- Model RPC Handler
@@ -125,6 +127,61 @@ async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
 			};
 			res_tx.send(ModelRpcReply::RunRawResponses(reply));
 		}
+		ModelRpcCmd::RunTabAvailability {
+			space_id,
+			run_id,
+			res_tx,
+		} => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => RunBmc::tab_availability(mm, space_id, run_id)
+					.await
+					.map(|row| {
+						row.map(|row| RunTabAvailability {
+							user_prompt: row.user_prompt,
+							ai_prompt: row.ai_prompt,
+							ai_response: row.ai_response,
+							user_response: row.user_response,
+							finished: row.finished,
+						})
+					})
+					.map_err(map_model_err),
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::RunTabAvailability(reply));
+		}
+		ModelRpcCmd::RunUserPrompt {
+			space_id,
+			run_id,
+			res_tx,
+		} => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => RunBmc::user_prompt(mm, space_id, run_id).await.map_err(map_model_err),
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::RunUserPrompt(reply));
+		}
+		ModelRpcCmd::RunAiPrompts {
+			space_id,
+			run_id,
+			res_tx,
+		} => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => load_run_ai_prompts(mm, space_id, run_id).await,
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::RunAiPrompts(reply));
+		}
+		ModelRpcCmd::RunUserResponse {
+			space_id,
+			run_id,
+			res_tx,
+		} => {
+			let reply = match workspace_model(space_id) {
+				Ok((mm, space_id)) => RunBmc::user_response(mm, space_id, run_id).await.map_err(map_model_err),
+				Err(err) => Err(err),
+			};
+			res_tx.send(ModelRpcReply::RunUserResponse(reply));
+		}
 		ModelRpcCmd::AgentListVisible { space_id, res_tx } => {
 			let reply = match workspace_model(space_id) {
 				Ok((mm, space_id)) => AgentBmc::list_visible(mm, space_id).await.map_err(map_model_err),
@@ -158,6 +215,62 @@ async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
 			res_tx.send(ModelRpcReply::AgentUpdateMainTmpl(reply));
 		}
 	}
+}
+
+async fn load_run_ai_prompts(mm: &ModelManager, space_id: Id, run_id: Id) -> ModelRpcResult<Vec<RunAiPrompt>> {
+	RunBmc::ai_prompt_payloads(mm, space_id, run_id)
+		.await
+		.map_err(map_model_err)?
+		.into_iter()
+		.map(|(call_number, json)| decode_ai_prompt(run_id, call_number, &json))
+		.collect()
+}
+
+fn decode_ai_prompt(run_id: Id, call_number: i64, json: &str) -> ModelRpcResult<RunAiPrompt> {
+	let invalid = || ModelRpcError::custom(format!("Cannot decode stored AI prompt for run {run_id}, call {call_number}"));
+
+	// Decode the stored request envelope without dropping fields unknown to the current client library.
+	let mut request: Map<String, Value> = serde_json::from_str(json).map_err(|_| invalid())?;
+	let Some(Value::Array(messages)) = request.remove("messages") else {
+		return Err(invalid());
+	};
+	let mut projected = Vec::with_capacity(messages.len());
+	for message in messages {
+		let Value::Object(mut fields) = message else {
+			return Err(invalid());
+		};
+		let Some(Value::String(role)) = fields.remove("role") else {
+			return Err(invalid());
+		};
+		let content = fields.remove("content").ok_or_else(&invalid)?;
+		let content_json = serde_json::to_string_pretty(&content).map_err(|_| invalid())?;
+		let text = serde_json::from_value::<MessageContent>(content)
+			.ok()
+			.and_then(MessageContent::into_joined_texts);
+		projected.push(RunAiPromptMessage {
+			role,
+			text,
+			content_json,
+			message_fields: project_ai_prompt_fields(fields).ok_or_else(&invalid)?,
+		});
+	}
+	Ok(RunAiPrompt {
+		call_number,
+		messages: projected,
+		request_fields: project_ai_prompt_fields(request).ok_or_else(invalid)?,
+	})
+}
+
+fn project_ai_prompt_fields(fields: Map<String, Value>) -> Option<Vec<RunAiPromptField>> {
+	fields
+		.into_iter()
+		.map(|(name, value)| {
+			Some(RunAiPromptField {
+				name,
+				value_json: serde_json::to_string_pretty(&value).ok()?,
+			})
+		})
+		.collect()
 }
 
 async fn load_run_model_info(mm: &ModelManager, space_id: Id, run_id: Id) -> ModelRpcResult<Option<RunModelInfo>> {
@@ -219,3 +332,98 @@ fn map_model_err(err: crate::model::Error) -> ModelRpcError {
 }
 
 // endregion: --- Support
+
+// region:    --- Tests
+
+#[cfg(test)]
+mod tests {
+	type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
+
+	use super::*;
+	use genai::chat::{ChatMessage, ChatRequest};
+	use serde_json::json;
+	use zc_common::event_base::new_once;
+	use zc_router::ModelRpcReq;
+
+	#[test]
+	fn test_model_rpc_decode_ai_prompt_preserves_request() -> Result<()> {
+		// -- Setup & Fixtures
+		let text = "  first line\n<AIPROG>\nreturn 42\n</AIPROG>\n";
+		let mut stored = serde_json::to_value(ChatRequest::from_messages(vec![ChatMessage::user(text)]))?;
+		stored["system"] = json!("Rendered system instructions");
+		stored["custom"] = json!({"nested": [true, null, 42]});
+		let messages = stored["messages"].as_array_mut().ok_or("Should have stored messages")?;
+		messages[0]["metadata"] = json!({"name": "caller"});
+		messages.push(json!({"role": "tool", "content": {"custom_part": [1, 2]}}));
+		let body = serde_json::to_string(&stored)?;
+
+		// -- Exec
+		let prompt = decode_ai_prompt(Id::default(), 4, &body)?;
+
+		// -- Check
+		assert_eq!(prompt.call_number, 4);
+		assert_eq!(prompt.messages.len(), 2);
+		for (original, message) in stored["messages"].as_array().ok_or("Should have stored messages")?.iter().zip(&prompt.messages) {
+			assert_eq!(original["role"].as_str(), Some(message.role.as_str()));
+			assert_eq!(serde_json::from_str::<Value>(&message.content_json)?, original["content"]);
+		}
+		assert_eq!(prompt.messages[0].text.as_deref(), Some(text));
+		assert!(prompt.messages[0].message_fields.iter().any(|field| field.name == "metadata"));
+		for field in &prompt.request_fields {
+			assert_eq!(serde_json::from_str::<Value>(&field.value_json)?, stored[&field.name]);
+		}
+		assert_eq!(
+			prompt.request_fields.len() + 1,
+			stored.as_object().ok_or("Should have a request object")?.len()
+		);
+		Ok(())
+	}
+
+	#[test]
+	fn test_model_rpc_decode_ai_prompt_reports_call_without_payload() -> Result<()> {
+		// -- Setup & Fixtures
+		let run_id = Id::default();
+		let private_text = "private prompt text";
+
+		// -- Exec & Check
+		for body in [private_text.to_string(), json!({"messages": [{"content": private_text}]}).to_string()] {
+			let Err(err) = decode_ai_prompt(run_id, 7, &body) else {
+				return Err("Should reject the malformed request".into());
+			};
+			let message = err.to_string();
+			assert!(message.contains(&run_id.to_string()));
+			assert!(message.contains("call 7"));
+			assert!(!message.contains(private_text));
+		}
+		Ok(())
+	}
+
+	#[tokio::test]
+	async fn test_model_rpc_run_tabs_require_attached_workspace() -> Result<()> {
+		// -- Setup & Fixtures
+		let run_id = Id::default();
+		let requests = [
+			ModelRpcReq::RunTabAvailability { run_id },
+			ModelRpcReq::RunUserPrompt { run_id },
+			ModelRpcReq::RunAiPrompts { run_id },
+			ModelRpcReq::RunUserResponse { run_id },
+		];
+
+		// -- Exec & Check
+		for (idx, req) in requests.into_iter().enumerate() {
+			let (tx, rx) = new_once("test_run_tabs_missing_workspace");
+			handle_model_rpc_cmd(req.into_cmd(tx)).await;
+			let err = match (idx, rx.recv().await?) {
+				(0, ModelRpcReply::RunTabAvailability(Err(err)))
+				| (1, ModelRpcReply::RunUserPrompt(Err(err)))
+				| (2, ModelRpcReply::RunAiPrompts(Err(err)))
+				| (3, ModelRpcReply::RunUserResponse(Err(err))) => err,
+				_ => return Err("Should return the requested reply variant with a workspace error".into()),
+			};
+			assert!(err.to_string().contains("attached workspace"));
+		}
+		Ok(())
+	}
+}
+
+// endregion: --- Tests

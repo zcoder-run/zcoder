@@ -5,7 +5,7 @@ use gpui::{
 	Styled, Svg, Window, div, rems,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::{ActiveTheme as _, Disableable, Sizable};
+use gpui_component::{ActiveTheme as _, Sizable};
 
 #[derive(IntoElement)]
 pub(in crate::gui) struct Pill {
@@ -13,7 +13,8 @@ pub(in crate::gui) struct Pill {
 	icon: Option<Svg>,
 	label: Option<SharedString>,
 	selected: bool,
-	disabled: bool,
+	unavailable: bool,
+	keyboard_focused: bool,
 }
 
 /// Constructor.
@@ -32,7 +33,8 @@ impl Pill {
 			icon: None,
 			label: None,
 			selected,
-			disabled: false,
+			unavailable: false,
+			keyboard_focused: false,
 		}
 	}
 }
@@ -57,9 +59,13 @@ impl Pill {
 		self
 	}
 
-	pub(in crate::gui) fn disabled(mut self, disabled: bool) -> Self {
-		self.button = self.button.disabled(disabled);
-		self.disabled = disabled;
+	pub(in crate::gui) fn unavailable(mut self, unavailable: bool) -> Self {
+		self.unavailable = unavailable;
+		self
+	}
+
+	pub(in crate::gui) fn keyboard_focused(mut self, focused: bool) -> Self {
+		self.keyboard_focused = focused;
 		self
 	}
 
@@ -88,6 +94,8 @@ impl RenderOnce for Pill {
 			// Paint the selected surface inside the ghost button so its hover fill stays behind it.
 			content = content.bg(colors.bkg_icon_tab_selected);
 			colors.ico_tab_selected
+		} else if self.unavailable {
+			app.global::<ThemeColors>().base.txt_muted
 		} else {
 			foreground
 		};
@@ -101,18 +109,19 @@ impl RenderOnce for Pill {
 			.relative()
 			.flex_none()
 			.rounded_full()
+			.cursor_pointer()
 			.child(self.button.child(content));
-		if !self.disabled {
-			face = face.cursor_pointer();
-			if !self.selected {
-				face = face.child(
-					div()
-						.absolute()
-						.inset_0()
-						.rounded_full()
-						.group_hover("pill", |style| style.bg(foreground.opacity(0.18))),
-				);
-			}
+		if self.keyboard_focused {
+			face = face.border_1().border_color(app.theme().ring);
+		}
+		if !self.selected {
+			face = face.child(
+				div()
+					.absolute()
+					.inset_0()
+					.rounded_full()
+					.group_hover("pill", |style| style.bg(foreground.opacity(0.18))),
+			);
 		}
 		face
 	}

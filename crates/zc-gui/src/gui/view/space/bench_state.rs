@@ -3,7 +3,18 @@ use gpui::{AppContext, Context, Entity, EventEmitter, Subscription, Task};
 use std::time::Duration;
 use tokio::runtime::Handle;
 use zc_core::model::{Bench, EpochUs, Id, Run};
-use zc_router::{RouterClient, RunModelInfo, RunRawResponse};
+use zc_router::{RouterClient, RunModelInfo};
+
+#[path = "run_popup_state.rs"]
+mod run_popup_state;
+
+#[cfg(test)]
+pub(super) use run_popup_state::format_raw_responses;
+pub(super) use run_popup_state::{RunPopupContent, RunPopupFeedback, RunPopupState, RunPopupTab};
+
+pub(super) fn available_prompt_for_run_popup(prompt: Option<&str>) -> Option<&str> {
+	prompt.filter(|text| !text.trim().is_empty())
+}
 
 const RUN_METRICS_INTERVAL: Duration = Duration::from_millis(200);
 
@@ -16,8 +27,7 @@ pub(super) struct BenchState {
 	run: Option<Run>,
 	run_model_info: Option<RunModelInfo>,
 	run_model_task: Option<Task<()>>,
-	raw_responses: Vec<RunRawResponse>,
-	raw_response_task: Option<Task<()>>,
+	run_popup: RunPopupState,
 	run_metrics_tick: Option<Task<()>>,
 	catalog: Refresh,
 	latest: Refresh,
@@ -54,8 +64,7 @@ impl BenchState {
 			run: None,
 			run_model_info: None,
 			run_model_task: None,
-			raw_responses: Vec::new(),
-			raw_response_task: None,
+			run_popup: RunPopupState::default(),
 			run_metrics_tick: None,
 			catalog: Refresh::default(),
 			latest: Refresh::default(),
@@ -92,7 +101,7 @@ impl BenchState {
 		}
 		self.connected = false;
 		self.run_model_task = None;
-		self.clear_raw_responses();
+		self.run_popup = RunPopupState::default();
 		self.run_metrics_tick = None;
 		self.catalog = Refresh::default();
 		self.latest = Refresh::default();
@@ -187,8 +196,8 @@ impl BenchState {
 		self.run_model_info.as_ref()
 	}
 
-	pub(super) fn raw_responses(&self) -> &[RunRawResponse] {
-		&self.raw_responses
+	pub(super) fn run_popup(&self) -> &RunPopupState {
+		&self.run_popup
 	}
 
 	pub(super) fn run_elapsed_seconds(&self) -> Option<f64> {
@@ -245,6 +254,28 @@ impl BenchState {
 /// Prompt editor lifecycle.
 impl EventEmitter<BenchStateEvent> for BenchState {}
 
+/// Run details lifecycle.
+impl BenchState {
+	pub(super) fn open_run_popup(&mut self, run_id: Id, cx: &mut Context<Self>) -> bool {
+		if !self.connected || !self.run.as_ref().is_some_and(|run| run.id == run_id) {
+			return false;
+		}
+		self.run_popup.open(run_id, &self.fmc, cx);
+		cx.notify();
+		true
+	}
+
+	pub(super) fn close_run_popup(&mut self, cx: &mut Context<Self>) {
+		self.run_popup.close();
+		cx.notify();
+	}
+
+	pub(super) fn activate_run_popup_tab(&mut self, tab: RunPopupTab, cx: &mut Context<Self>) {
+		self.run_popup.activate(tab, &self.fmc, cx);
+		cx.notify();
+	}
+}
+
 // region:    --- Support
 
 #[derive(Default)]
@@ -264,7 +295,7 @@ impl BenchState {
 		self.run = None;
 		self.run_model_info = None;
 		self.run_model_task = None;
-		self.clear_raw_responses();
+		self.run_popup = RunPopupState::default();
 		self.run_metrics_tick = None;
 		self.latest = Refresh::default();
 		self.submission = None;
@@ -312,7 +343,6 @@ impl BenchState {
 	}
 
 	fn refresh_latest(&mut self, cx: &mut Context<Self>) {
-		self.clear_raw_responses();
 		if self.latest.task.is_some() {
 			self.latest.dirty = true;
 			return;
@@ -337,11 +367,13 @@ impl BenchState {
 						if changed {
 							this.run_model_info = None;
 							this.run_model_task = None;
+							this.run_popup = RunPopupState::default();
 							cx.emit(BenchStateEvent::DisplayedRunChanged);
+						} else if !dirty {
+							this.run_popup.invalidate(&this.fmc, cx);
 						}
 						if !dirty {
 							this.refresh_run_model_info(cx);
-							this.refresh_raw_responses(cx);
 						}
 					}
 					Err(err) => this.latest.error = Some(err),
@@ -373,30 +405,6 @@ impl BenchState {
 					&& this.run_model_info != info
 				{
 					this.run_model_info = info;
-					cx.notify();
-				}
-			});
-		}));
-	}
-
-	fn clear_raw_responses(&mut self) {
-		self.raw_response_task = None;
-		self.raw_responses.clear();
-	}
-
-	fn refresh_raw_responses(&mut self, cx: &mut Context<Self>) {
-		let Some(run_id) = self.run.as_ref().map(|run| run.id) else {
-			return;
-		};
-		let Some(reply) = self.fmc.read(cx).raw_responses(run_id, cx) else {
-			return;
-		};
-		self.raw_response_task = Some(cx.spawn(async move |state, cx| {
-			let reply = reply.await;
-			let _ = state.update(cx, |this, cx| {
-				if this.run.as_ref().is_some_and(|run| run.id == run_id) {
-					this.raw_response_task = None;
-					this.raw_responses = reply.unwrap_or_default();
 					cx.notify();
 				}
 			});

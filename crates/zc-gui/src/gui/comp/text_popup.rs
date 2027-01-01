@@ -7,16 +7,21 @@ use gpui_component::ActiveTheme as _;
 
 const KEY_CONTEXT: &str = "TextPopup";
 const EDITOR_KEY_CONTEXT: &str = "EditorPopup";
+const INTERACTIVE_KEY_CONTEXT: &str = "InteractiveTextPopup";
 const OVERLAY_PRIORITY: usize = 2;
 
 actions!(text_popup, [Dismiss, KeepFocus]);
+actions!(interactive_text_popup, [NextControl, PreviousControl, ActivateControl]);
 
 pub(in crate::gui) struct TextPopup {
 	focus: FocusHandle,
 	previous_focus: Option<WeakFocusHandle>,
 	content: Option<AnyView>,
 	editor: bool,
+	on_close: Option<OnClose>,
 }
+
+type OnClose = Box<dyn FnOnce(&mut App)>;
 
 pub(in crate::gui) fn bind_text_popup_keys(app: &mut App) {
 	app.bind_keys([
@@ -26,6 +31,13 @@ pub(in crate::gui) fn bind_text_popup_keys(app: &mut App) {
 		KeyBinding::new("tab", KeepFocus, Some(KEY_CONTEXT)),
 		KeyBinding::new("shift-tab", KeepFocus, Some(KEY_CONTEXT)),
 		KeyBinding::new("escape", Dismiss, Some(EDITOR_KEY_CONTEXT)),
+		KeyBinding::new("escape", Dismiss, Some(INTERACTIVE_KEY_CONTEXT)),
+		KeyBinding::new("tab", NextControl, Some(INTERACTIVE_KEY_CONTEXT)),
+		KeyBinding::new("right", NextControl, Some(INTERACTIVE_KEY_CONTEXT)),
+		KeyBinding::new("shift-tab", PreviousControl, Some(INTERACTIVE_KEY_CONTEXT)),
+		KeyBinding::new("left", PreviousControl, Some(INTERACTIVE_KEY_CONTEXT)),
+		KeyBinding::new("enter", ActivateControl, Some(INTERACTIVE_KEY_CONTEXT)),
+		KeyBinding::new("space", ActivateControl, Some(INTERACTIVE_KEY_CONTEXT)),
 	]);
 }
 
@@ -37,12 +49,14 @@ impl TextPopup {
 			previous_focus: None,
 			content: None,
 			editor: false,
+			on_close: None,
 		}
 	}
 }
 
 /// Modal lifecycle.
 impl TextPopup {
+	#[expect(dead_code, reason = "Retains the read-only popup mode for noninteractive content")]
 	pub(in crate::gui) fn open(&mut self, content: AnyView, win: &mut Window, cx: &mut Context<Self>) {
 		self.open_content(content, false, win, cx);
 	}
@@ -51,9 +65,25 @@ impl TextPopup {
 		self.open_content(content, true, win, cx);
 	}
 
+	pub(in crate::gui) fn open_interactive(
+		&mut self,
+		content: AnyView,
+		focus: &FocusHandle,
+		on_close: impl FnOnce(&mut App) + 'static,
+		win: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		self.open_content(content, false, win, cx);
+		self.on_close = Some(Box::new(on_close));
+		win.focus(focus, cx);
+	}
+
 	fn open_content(&mut self, content: AnyView, editor: bool, win: &mut Window, cx: &mut Context<Self>) {
 		if !self.is_open() {
 			self.previous_focus = win.focused(cx).map(|focus| focus.downgrade());
+		}
+		if let Some(on_close) = self.on_close.take() {
+			on_close(cx);
 		}
 		self.content = Some(content);
 		self.editor = editor;
@@ -66,6 +96,9 @@ impl TextPopup {
 			return;
 		}
 		self.editor = false;
+		if let Some(on_close) = self.on_close.take() {
+			on_close(cx);
+		}
 		let previous_focus = self.previous_focus.take().and_then(|focus| focus.upgrade());
 		if let Some(focus) = previous_focus {
 			win.focus(&focus, cx);
@@ -89,6 +122,13 @@ impl Render for TextPopup {
 	fn render(&mut self, _win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let theme = cx.theme();
 		let backdrop = theme.background.opacity(0.7);
+		let key_context = if self.editor {
+			EDITOR_KEY_CONTEXT
+		} else if self.on_close.is_some() {
+			INTERACTIVE_KEY_CONTEXT
+		} else {
+			KEY_CONTEXT
+		};
 		div()
 			// -- Layout
 			.absolute()
@@ -109,7 +149,7 @@ impl Render for TextPopup {
 						.child(self.div_panel(content.clone(), cx))
 						// -- Behavior
 						.occlude()
-						.key_context(if self.editor { EDITOR_KEY_CONTEXT } else { KEY_CONTEXT })
+						.key_context(key_context)
 						.on_action(cx.listener(|this, _: &Dismiss, win, cx| {
 							cx.stop_propagation();
 							this.close(win, cx);
