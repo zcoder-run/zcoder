@@ -189,16 +189,9 @@ mod tests {
 
 		let model_iden = ModelIden::from((AdapterKind::OpenAI, "gpt-4o"));
 
-		let res = ChatResponse {
-			content: MessageContent::from("ai response text"),
-			reasoning_content: None,
-			usage,
-			model_iden: model_iden.clone(),
-			provider_model_iden: model_iden,
-			stop_reason: None,
-			captured_raw_body: None,
-			response_id: None,
-		};
+		let mut res = ChatResponse::new(model_iden.clone(), model_iden);
+		res.content = MessageContent::from("ai response text");
+		res.usage = usage;
 
 		let ai_start = EpochUs::now();
 		let ai_end = EpochUs::now();
@@ -287,16 +280,10 @@ mod tests {
 				audio_tokens: None,
 			}),
 		};
-		let res = genai::chat::ChatResponse {
-			content: genai::chat::MessageContent::from("one two three"),
-			reasoning_content: None,
-			usage,
-			model_iden: model_iden.clone(),
-			provider_model_iden: model_iden,
-			stop_reason: None,
-			captured_raw_body: None,
-			response_id: None,
-		};
+		let mut res = genai::chat::ChatResponse::new(model_iden.clone(), model_iden);
+		res.content = genai::chat::MessageContent::from("one two three");
+		res.usage = usage;
+
 		let ai_start = EpochUs::now();
 		let ai_end = EpochUs::now();
 		let end = EpochUs::now();

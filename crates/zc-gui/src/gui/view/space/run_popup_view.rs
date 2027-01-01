@@ -2,8 +2,8 @@ use super::bench_state::BenchState;
 use crate::gui::assets::AppIcon;
 use crate::gui::comp::{Bico, Pill};
 use gpui::{
-	App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Svg, Window, div,
-	rems,
+	App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Svg, Window,
+	div, rems,
 };
 use gpui_component::scroll::ScrollableElement as _;
 use zc_core::model::Id;
@@ -39,13 +39,6 @@ impl RunPopupView {
 
 /// Shared controls for the run status row and popup toolbar.
 impl RunPopupTab {
-	pub(super) fn button(self, selected: bool, available: bool, app: &App) -> Bico {
-		let (id, _, tooltip, icon) = self.control();
-		Bico::svg(id, icon, selected, app)
-			.tooltip(tooltip)
-			.disabled(!available)
-	}
-
 	pub(super) fn is_available(self, state: &BenchState) -> bool {
 		match self {
 			Self::Prompt => available_prompt(state.run().and_then(|run| run.prompt.as_deref())).is_some(),
