@@ -1,7 +1,7 @@
 use super::ai_prompt_view::AiPromptView;
 use crate::gui::support::json_render::json_render;
 use gpui::{App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div};
-use gpui_component::ActiveTheme as _;
+use gpui_component::Theme;
 use gpui_component::text::TextView;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -81,13 +81,14 @@ impl RenderOnce for ZcContentView {
 			// -- Layout
 			.min_w_0()
 			// -- Content
-			.child(match mode {
-				ZcContentRenderMode::Mono => div()
-					.font_family(app.theme().mono_font_family.clone())
+			.child(match (mode, app.try_global::<Theme>()) {
+				(ZcContentRenderMode::Mono, Some(theme)) => div()
+					.font_family(theme.mono_font_family.clone())
 					.text_sm()
 					.child(text)
 					.into_any_element(),
-				ZcContentRenderMode::Md => TextView::markdown(self.id, text).into_any_element(),
+				(ZcContentRenderMode::Md, Some(_)) => TextView::markdown(self.id, text).into_any_element(),
+				(_, None) => div().text_sm().child(text).into_any_element(),
 			})
 			.into_any_element()
 	}

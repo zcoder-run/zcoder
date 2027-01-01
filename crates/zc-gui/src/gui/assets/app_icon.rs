@@ -10,8 +10,10 @@ impl AppIcon {
 	pub(super) const RUN_PROMPT: &'static str = "ico_run_prompt.svg";
 	pub(super) const RUN_RESPONSE: &'static str = "ico_run_response.svg";
 	pub(super) const SPACE: &'static str = "ico_space.svg";
+	pub(super) const SYSTEM: &'static str = "ico_system.svg";
 	pub(super) const THEME_DARK: &'static str = "ico_theme_dark.svg";
 	pub(super) const THEME_LIGHT: &'static str = "ico_theme_light.svg";
+	pub(super) const USER: &'static str = "ico_user.svg";
 }
 
 /// Named SVG constructors.
@@ -40,11 +42,19 @@ impl AppIcon {
 		svg().path(Self::SPACE)
 	}
 
+	pub(in crate::gui) fn system() -> Svg {
+		svg().path(Self::SYSTEM)
+	}
+
 	pub(in crate::gui) fn theme_dark() -> Svg {
 		svg().path(Self::THEME_DARK)
 	}
 
 	pub(in crate::gui) fn theme_light() -> Svg {
 		svg().path(Self::THEME_LIGHT)
+	}
+
+	pub(in crate::gui) fn user() -> Svg {
+		svg().path(Self::USER)
 	}
 }

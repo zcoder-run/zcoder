@@ -89,8 +89,10 @@ mod tests {
 			AppIcon::RUN_PROMPT,
 			AppIcon::RUN_RESPONSE,
 			AppIcon::SPACE,
+			AppIcon::SYSTEM,
 			AppIcon::THEME_DARK,
 			AppIcon::THEME_LIGHT,
+			AppIcon::USER,
 		] {
 			let bytes = source.load(path)?.ok_or("icon did not load")?;
 			assert!(bytes.starts_with(b"<svg"));

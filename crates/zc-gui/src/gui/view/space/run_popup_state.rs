@@ -60,15 +60,6 @@ impl RunPopupTab {
 		}
 	}
 
-	fn index(self) -> usize {
-		match self {
-			Self::UserPrompt => 0,
-			Self::AiPrompt => 1,
-			Self::AiResponse => 2,
-			Self::UserResponse => 3,
-		}
-	}
-
 	fn candidate(self, availability: RunTabAvailability) -> bool {
 		match self {
 			Self::UserPrompt => availability.user_prompt,
@@ -225,11 +216,23 @@ struct Request {
 /// Request identity and scheduling.
 impl RunPopupState {
 	fn entry(&self, tab: RunPopupTab) -> &TabEntry {
-		&self.entries[tab.index()]
+		let [user_prompt, ai_prompt, ai_response, user_response] = &self.entries;
+		match tab {
+			RunPopupTab::UserPrompt => user_prompt,
+			RunPopupTab::AiPrompt => ai_prompt,
+			RunPopupTab::AiResponse => ai_response,
+			RunPopupTab::UserResponse => user_response,
+		}
 	}
 
 	fn entry_mut(&mut self, tab: RunPopupTab) -> &mut TabEntry {
-		&mut self.entries[tab.index()]
+		let [user_prompt, ai_prompt, ai_response, user_response] = &mut self.entries;
+		match tab {
+			RunPopupTab::UserPrompt => user_prompt,
+			RunPopupTab::AiPrompt => ai_prompt,
+			RunPopupTab::AiResponse => ai_response,
+			RunPopupTab::UserResponse => user_response,
+		}
 	}
 
 	fn is_candidate(&self, tab: RunPopupTab) -> bool {

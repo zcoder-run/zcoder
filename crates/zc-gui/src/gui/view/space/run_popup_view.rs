@@ -59,7 +59,7 @@ impl Render for RunPopupView {
 			.position(|&tab| Some(tab) == active)
 			.unwrap_or(RunPopupTab::ORDER.len());
 		let scrollbar = &self.body_scrollbars[scroll_index];
-		let scrollbar_color = cx.global::<ThemeColors>().base.txt_content;
+		let scrollbar_color = cx.try_global::<ThemeColors>().map(|theme| theme.base.txt_content);
 		let content = popup.content().map(|content| match content {
 			RunPopupContent::Text(text) => ZcContentView::new(body_id, text.clone())
 				.with_render_mode(ZcContentRenderMode::Mono)
@@ -124,7 +124,7 @@ impl Render for RunPopupView {
 							.overflow_y_scroll()
 							.track_scroll(scrollbar.scroll_handle()),
 					)
-					.child(scrollbar.overlay(scrollbar_color)),
+					.children(scrollbar_color.map(|color| scrollbar.overlay(color))),
 			)
 			// -- Behavior
 			.track_focus(&self.focus)
@@ -244,11 +244,18 @@ impl RunPopupView {
 					.active()
 					.and_then(|tab| RunPopupTab::ORDER.iter().position(|&item| item == tab))
 			});
-		self.keyboard_control = Some(match current {
-			Some(index) => order[(index as isize + direction).rem_euclid(order.len() as isize) as usize],
-			None if direction < 0 => order[order.len() - 1],
-			None => order[0],
-		});
+		self.keyboard_control = if direction < 0 {
+			current
+				.and_then(|index| index.checked_sub(1))
+				.and_then(|index| order.get(index))
+				.or_else(|| order.last())
+		} else {
+			current
+				.and_then(|index| index.checked_add(1))
+				.and_then(|index| order.get(index))
+				.or_else(|| order.first())
+		}
+		.copied();
 		cx.notify();
 	}
 

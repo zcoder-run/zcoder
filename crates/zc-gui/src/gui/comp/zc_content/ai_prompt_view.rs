@@ -1,8 +1,9 @@
-use crate::gui::comp::{ZcContentRenderMode, ZcContentView};
+use crate::gui::assets::AppIcon;
+use crate::gui::comp::{Ico, ZcContentRenderMode, ZcContentView};
 use crate::gui::theme::ThemeColors;
 use gpui::{
-	App, InteractiveElement, IntoElement, ParentElement, Rems, RenderOnce, StatefulInteractiveElement, Styled, Window,
-	div, relative, rems, transparent_black,
+	App, InteractiveElement, IntoElement, ParentElement, Rems, RenderOnce, StatefulInteractiveElement, Styled,
+	Transformation, Window, div, percentage, px, relative, rems, transparent_black,
 };
 use gpui_component::StyledExt as _;
 use std::collections::HashSet;
@@ -40,7 +41,9 @@ impl AiPromptView {
 impl RenderOnce for AiPromptView {
 	fn render(self, _win: &mut Window, app: &mut App) -> impl IntoElement {
 		let multiple = self.calls.len() > 1;
-		let theme = app.global::<ThemeColors>();
+		let Some(theme) = app.try_global::<ThemeColors>() else {
+			return div().child("AI prompt display is unavailable.");
+		};
 		let role_width = rems(
 			self.calls
 				.iter()
@@ -134,6 +137,24 @@ impl AiPromptView {
 	) -> impl IntoElement + use<> {
 		let toggle = self.toggle.clone();
 		let base = &theme.base;
+		let role = role_label(&message.role);
+		let role_color = match role {
+			"User" => theme.chat.txt_prompt_user,
+			"System" => theme.chat.txt_prompt_system,
+			_ => base.txt_emphasis,
+		};
+		let role_icon = match role {
+			"User" => Some(AppIcon::user()),
+			"System" => Some(AppIcon::system()),
+			"Assistant" => Some(AppIcon::robot()),
+			_ => None,
+		};
+		let chevron = AppIcon::chevron_down();
+		let chevron = if expanded {
+			chevron
+		} else {
+			chevron.with_transformation(Transformation::rotate(percentage(0.75)))
+		};
 		let border = if self.focused_message == Some(key) {
 			base.txt_emphasis
 		} else {
@@ -152,14 +173,21 @@ impl AiPromptView {
 			.min_w_0()
 			// -- Style
 			.rounded_md()
-			.bg(base.bkg_surface_raised)
 			.text_color(base.txt_emphasis)
 			.text_sm()
 			.border_1()
 			.border_color(border)
 			.cursor_pointer()
 			// -- Content
-			.child(div().w_3().flex_none().child(if expanded { "▾" } else { "▸" }))
+			.child(Ico::new(chevron, base.txt_emphasis))
+			.child(
+				div()
+					.flex()
+					.items_center()
+					.w(rems(Ico::SIZE_REM))
+					.flex_none()
+					.children(role_icon.map(|icon| Ico::new(icon, role_color))),
+			)
 			.child(
 				div()
 					// -- Layout
@@ -168,12 +196,17 @@ impl AiPromptView {
 					.flex_none()
 					// -- Style
 					.font_semibold()
+					.text_color(role_color)
 					.truncate()
 					// -- Content
-					.child(role_label(&message.role).to_owned()),
+					.child(role.to_owned()),
 			)
 			.children(message.message_fields.iter().map(|field| self.div_header_field("", field)))
 			.children(request_fields.iter().map(|field| self.div_header_field("request.", field)))
+			.children(
+				(message.message_fields.is_empty() && request_fields.is_empty())
+					.then(|| div().h(px(1.)).flex_1().bg(base.bkg_surface_raised)),
+			)
 			// -- Behavior
 			.on_click(move |_, win, app| toggle(key, win, app))
 	}
