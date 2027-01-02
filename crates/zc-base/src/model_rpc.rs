@@ -248,7 +248,7 @@ fn decode_ai_prompt(run_id: Id, call_number: i64, json: &str) -> ModelRpcResult<
 		let Some(Value::String(role)) = fields.remove("role") else {
 			return Err(invalid());
 		};
-		let content = fields.remove("content").ok_or_else(&invalid)?;
+		let content = fields.remove("content").ok_or_else(invalid)?;
 		let content_json = serde_json::to_string_pretty(&content).map_err(|_| invalid())?;
 		let text = serde_json::from_value::<MessageContent>(content)
 			.ok()
@@ -257,7 +257,7 @@ fn decode_ai_prompt(run_id: Id, call_number: i64, json: &str) -> ModelRpcResult<
 			role,
 			text,
 			content_json,
-			message_fields: project_ai_prompt_fields(fields).ok_or_else(&invalid)?,
+			message_fields: project_ai_prompt_fields(fields).ok_or_else(invalid)?,
 		});
 	}
 	Ok(RunAiPrompt {
