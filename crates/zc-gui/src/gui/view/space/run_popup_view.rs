@@ -1,7 +1,8 @@
 use super::bench_state::{BenchState, RunPopupContent, RunPopupFeedback, RunPopupTab};
 use crate::gui::assets::AppIcon;
 use crate::gui::comp::{
-	ActivateControl, Bico, NextControl, Pill, PreviousControl, VerticalScrollbar, ZcContentRenderMode, ZcContentView,
+	ActivateControl, Bico, NextControl, PreviousControl, TabBarView, TabContainerView, TabContentView, TabItemView,
+	VerticalScrollbar, ZcContentRenderMode, ZcContentView,
 };
 use crate::gui::theme::ThemeColors;
 use gpui::{
@@ -12,7 +13,8 @@ use zc_core::model::Id;
 
 pub(super) struct RunPopupView {
 	focus: FocusHandle,
-	keyboard_control: Option<KeyboardControl>,
+	tab_focus: [FocusHandle; RunPopupTab::ORDER.len()],
+	keyboard_message: Option<(Id, [usize; 2])>,
 	body_scrollbars: [VerticalScrollbar; RunPopupTab::ORDER.len() + 1],
 
 	// -- States
@@ -24,7 +26,8 @@ impl RunPopupView {
 	pub(super) fn new(benches: Entity<BenchState>, cx: &mut Context<Self>) -> Self {
 		Self {
 			focus: cx.focus_handle(),
-			keyboard_control: None,
+			tab_focus: RunPopupTab::ORDER.map(|_| cx.focus_handle()),
+			keyboard_message: None,
 			body_scrollbars: Default::default(),
 			benches,
 		}
@@ -49,7 +52,7 @@ impl RunPopupTab {
 
 /// Rendering.
 impl Render for RunPopupView {
-	fn render(&mut self, _win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+	fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		let state = self.benches.read(cx);
 		let popup = state.run_popup();
 		let active = popup.active();
@@ -65,10 +68,10 @@ impl Render for RunPopupView {
 				.with_render_mode(ZcContentRenderMode::Mono)
 				.into_any_element(),
 			RunPopupContent::AiPrompts(calls) => {
-				let focused_message = match self.keyboard_control {
-					Some(KeyboardControl::Message(run_id, key)) if Some(run_id) == popup.run_id() => Some(key),
-					_ => None,
-				};
+				let focused_message = self
+					.keyboard_message
+					.filter(|(run_id, _)| Some(*run_id) == popup.run_id() && self.focus.is_focused(win))
+					.map(|(_, key)| key);
 				let view = cx.entity().downgrade();
 				ZcContentView::from_ai_prompts(
 					body_id,
@@ -78,7 +81,7 @@ impl Render for RunPopupView {
 					move |key, win, app| {
 						let _ = view.update(app, |this, cx| {
 							win.focus(&this.focus, cx);
-							this.keyboard_control = None;
+							this.keyboard_message = None;
 							this.toggle_message(key, cx);
 						});
 					},
@@ -86,18 +89,17 @@ impl Render for RunPopupView {
 				.into_any_element()
 			}
 		});
-		div()
+		let body = div()
 			// -- Identity
 			.id("run-popup-content")
 			// -- Layout
-			.size_full()
+			.flex_1()
 			.min_h_0()
 			.min_w_0()
 			.flex()
 			.flex_col()
 			.gap_2()
 			// -- Content
-			.child(self.div_toolbar(cx))
 			.children(self.div_feedback(state))
 			.child(
 				div()
@@ -125,47 +127,49 @@ impl Render for RunPopupView {
 							.track_scroll(scrollbar.scroll_handle()),
 					)
 					.children(scrollbar_color.map(|color| scrollbar.overlay(color))),
-			)
+			);
+
+		div()
+			// -- Layout
+			.size_full()
+			.min_h_0()
+			.min_w_0()
+			// -- Content
+			.child(TabContainerView::new(self.tab_bar(cx), TabContentView::new(body), None))
 			// -- Behavior
 			.track_focus(&self.focus)
-			.on_action(cx.listener(|this, _: &NextControl, _, cx| {
+			.on_action(cx.listener(|this, _: &NextControl, win, cx| {
 				cx.stop_propagation();
-				this.move_control_focus(1, cx);
+				this.move_control_focus(1, win, cx);
 			}))
-			.on_action(cx.listener(|this, _: &PreviousControl, _, cx| {
+			.on_action(cx.listener(|this, _: &PreviousControl, win, cx| {
 				cx.stop_propagation();
-				this.move_control_focus(-1, cx);
+				this.move_control_focus(-1, win, cx);
 			}))
-			.on_action(cx.listener(|this, _: &ActivateControl, _, cx| {
+			.on_action(cx.listener(|this, _: &ActivateControl, win, cx| {
 				cx.stop_propagation();
-				this.activate_control(cx);
+				this.activate_control(win, cx);
 			}))
 	}
 }
 
 /// Sub Divs
 impl RunPopupView {
-	fn div_toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
+	fn tab_bar(&self, cx: &Context<Self>) -> TabBarView {
 		let popup = self.benches.read(cx).run_popup();
-		div()
-			// -- Layout
-			.flex()
-			.flex_none()
-			.flex_wrap()
-			.items_center()
-			.gap_1()
-			.pr(rems(Bico::SIZE_REM + 0.3))
-			// -- Content
-			.children(RunPopupTab::ORDER.map(|tab| {
-				tab.pill(popup.active() == Some(tab))
-					.unavailable(popup.is_unavailable(tab))
-					.keyboard_focused(self.keyboard_control == Some(KeyboardControl::Tab(tab)))
-					.on_click(cx.listener(move |this, _, win, cx| {
-						win.focus(&this.focus, cx);
-						this.keyboard_control = None;
-						this.select_tab(tab, cx);
-					}))
-			}))
+		let view = cx.entity().downgrade();
+		let items = RunPopupTab::ORDER.into_iter().zip(&self.tab_focus).map(|(tab, focus)| {
+			let (id, tooltip, icon) = tab.control();
+			let view = view.clone();
+			TabItemView::new(id, focus.clone(), popup.active() == Some(tab), move |_, app| {
+				let _ = view.update(app, |this, cx| this.select_tab(tab, cx));
+			})
+			.with_icon(icon)
+			.with_label(tab.label())
+			.with_tooltip(tooltip)
+			.with_unavailable(popup.is_unavailable(tab))
+		});
+		TabBarView::new(items).with_right_inset(rems(Bico::SIZE_REM + 0.3))
 	}
 
 	fn div_feedback(&self, state: &BenchState) -> Option<impl IntoElement + use<>> {
@@ -221,11 +225,19 @@ enum KeyboardControl {
 /// Tab selection.
 impl RunPopupView {
 	fn select_tab(&mut self, tab: RunPopupTab, cx: &mut Context<Self>) {
+		self.keyboard_message = None;
 		self.benches.update(cx, |state, cx| state.activate_run_popup_tab(tab, cx));
 		cx.notify();
 	}
 
-	fn move_control_focus(&mut self, direction: isize, cx: &mut Context<Self>) {
+	fn focused_tab(&self, win: &Window) -> Option<RunPopupTab> {
+		RunPopupTab::ORDER
+			.into_iter()
+			.zip(&self.tab_focus)
+			.find_map(|(tab, focus)| focus.is_focused(win).then_some(tab))
+	}
+
+	fn move_control_focus(&mut self, direction: isize, win: &mut Window, cx: &mut Context<Self>) {
 		let popup = self.benches.read(cx).run_popup();
 		let mut order = Vec::from(RunPopupTab::ORDER.map(KeyboardControl::Tab));
 		if let Some(run_id) = popup.run_id()
@@ -236,15 +248,19 @@ impl RunPopupView {
 					.extend((0..call.messages.len()).map(|message| KeyboardControl::Message(run_id, [index, message])));
 			}
 		}
-		let current = self
-			.keyboard_control
+		let focused = self.focused_tab(win).map(KeyboardControl::Tab).or_else(|| {
+			self.keyboard_message
+				.filter(|_| self.focus.is_focused(win))
+				.map(|(run_id, key)| KeyboardControl::Message(run_id, key))
+		});
+		let current = focused
 			.and_then(|control| order.iter().position(|&item| item == control))
 			.or_else(|| {
 				popup
 					.active()
 					.and_then(|tab| RunPopupTab::ORDER.iter().position(|&item| item == tab))
 			});
-		self.keyboard_control = if direction < 0 {
+		let next = if direction < 0 {
 			current
 				.and_then(|index| index.checked_sub(1))
 				.and_then(|index| order.get(index))
@@ -256,20 +272,38 @@ impl RunPopupView {
 				.or_else(|| order.first())
 		}
 		.copied();
+		match next {
+			Some(KeyboardControl::Tab(tab)) => {
+				self.keyboard_message = None;
+				for (item, focus) in RunPopupTab::ORDER.into_iter().zip(&self.tab_focus) {
+					if item == tab {
+						win.focus(focus, cx);
+						break;
+					}
+				}
+			}
+			Some(KeyboardControl::Message(run_id, key)) => {
+				self.keyboard_message = Some((run_id, key));
+				win.focus(&self.focus, cx);
+			}
+			None => {}
+		}
 		cx.notify();
 	}
 
-	fn activate_control(&mut self, cx: &mut Context<Self>) {
+	fn activate_control(&mut self, win: &Window, cx: &mut Context<Self>) {
 		let popup = self.benches.read(cx).run_popup();
-		match self.keyboard_control {
-			Some(KeyboardControl::Message(run_id, key)) if popup.run_id() == Some(run_id) => {
-				self.toggle_message(key, cx);
-			}
-			Some(KeyboardControl::Tab(tab)) => self.select_tab(tab, cx),
-			_ => {
-				let tab = popup.active().unwrap_or(RunPopupTab::UserPrompt);
-				self.select_tab(tab, cx);
-			}
+		if let Some(tab) = self.focused_tab(win) {
+			self.select_tab(tab, cx);
+		} else if let Some((run_id, key)) = self.keyboard_message
+			&& popup.run_id() == Some(run_id)
+			&& self.focus.is_focused(win)
+			&& matches!(popup.content(), Some(RunPopupContent::AiPrompts(_)))
+		{
+			self.toggle_message(key, cx);
+		} else {
+			let tab = popup.active().unwrap_or(RunPopupTab::UserPrompt);
+			self.select_tab(tab, cx);
 		}
 	}
 
@@ -281,14 +315,6 @@ impl RunPopupView {
 
 /// Control presentation.
 impl RunPopupTab {
-	fn pill(self, selected: bool) -> Pill {
-		let (id, tooltip, icon) = self.control();
-		Pill::new(id, selected)
-			.with_icon(icon)
-			.with_label(self.label())
-			.tooltip(tooltip)
-	}
-
 	fn control(self) -> (&'static str, &'static str, Svg) {
 		match self {
 			Self::UserPrompt => ("show-user-prompt", "Show submitted prompt", AppIcon::run_prompt()),

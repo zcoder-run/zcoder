@@ -35,7 +35,7 @@ gpui_component::Root
             |   `-- Prompt textarea and Send button (when a bench is selected)
             `-- Workspace attachment error (when present)
         `-- Run details modal (when open, overlaid on the workspace)
-            |-- User Prompt, AI Prompt, AI Response, and User Response pills
+            |-- Tab bar: User Prompt, AI Prompt, AI Response, and User Response
             |-- Loading, unavailable, or retry feedback (when present)
             `-- One scrollable content body
 ```
@@ -46,7 +46,9 @@ gpui_component::Root
 
 - The workspace menu is a deferred popup anchored below the title bar. The bench list and latest result have their own scroll areas.
 
-- The run details modal is centered and uses 80% of the workspace window's width and height, updating as the window resizes. Its toolbar wraps at narrow widths. Unavailable pills remain activatable to explain why their content is missing. The current body stays visible while another tab loads or fails.
+- The run details modal is centered and uses 80% of the workspace window's width and height, updating as the window resizes. Its tab bar wraps at narrow widths and leaves room for the close control. Unavailable tabs remain activatable to explain why their content is missing. The current body stays visible while another tab loads or fails.
+
+- Left and Right move focus within the tab bar without selecting a tab. Tab and Shift-Tab traverse the tabs and the visible AI Prompt message controls. Each tab retains its scroll position while the modal is open.
 
 All source paths below are relative to `crates/zc-gui/src/gui/`:
 
@@ -56,7 +58,7 @@ All source paths below are relative to `crates/zc-gui/src/gui/`:
 
 - `view/title_view.rs` and `comp/popup.rs`: title bar, workspace menu, and popup positioning.
 
-- `view/space/run_popup_view.rs` and `comp/text_popup.rs`: run details toolbar, content, and modal interaction.
+- `view/space/run_popup_view.rs`, `comp/tabs/`, and `comp/text_popup.rs`: run details tabs, content, and modal interaction.
 
 ## Design Considerations
 

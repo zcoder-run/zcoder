@@ -1,6 +1,6 @@
 use super::ColorScheme;
 use crate::gui::support::color::oklch;
-use gpui::Hsla;
+use gpui::{Hsla, rgb};
 
 #[allow(dead_code)]
 pub(in crate::gui) struct BaseColors {
@@ -41,6 +41,13 @@ pub(in crate::gui) struct BaseColors {
 	pub ico_disabled: Hsla,
 	pub bkg_icon_tab_selected: Hsla,
 	pub ico_tab_selected: Hsla,
+
+	// -- Tab bar and tab states
+	pub bkg_tab_selected: Hsla,
+	pub txt_tab_selected: Hsla,
+	pub txt_tab_inactive: Hsla,
+	pub bkg_tab_hover: Hsla,
+	pub bdr_tab_bar: Hsla,
 }
 
 /// Scheme mapping
@@ -80,6 +87,12 @@ impl BaseColors {
 			ico_disabled: s.chrome.s500(),
 			bkg_icon_tab_selected: oklch(1., 0., 0.),
 			ico_tab_selected: window_black,
+
+			bkg_tab_selected: rgb(0xffffff).into(),
+			txt_tab_selected: s.dl(rgb(0x111111).into(), s.chrome.s950()),
+			txt_tab_inactive: s.dl(rgb(0xd4d4d4).into(), s.slate.s800()),
+			bkg_tab_hover: s.dl(rgb(0x181818).into(), s.slate.s200()),
+			bdr_tab_bar: s.dl(rgb(0x303030).into(), s.slate.s300()),
 		}
 	}
 }

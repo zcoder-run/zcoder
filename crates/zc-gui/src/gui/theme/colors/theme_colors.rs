@@ -48,6 +48,7 @@ mod tests {
 	use super::ThemeColors;
 	use crate::gui::support::color::oklch;
 	use crate::gui::theme::{ColorScheme, ThemeMode};
+	use gpui::{Hsla, rgb};
 
 	#[test]
 	fn test_theme_colors_use_mode_specific_surfaces_and_accents() {
@@ -76,6 +77,29 @@ mod tests {
 			assert_eq!(colors.base.bkg_icon_tab_selected, oklch(1., 0., 0.));
 			assert_eq!(colors.base.ico_tab_selected, oklch(0., 0., 0.));
 		}
+	}
+
+	#[test]
+	fn test_tab_colors_use_reference_swatches_in_dark_mode() {
+		let colors = ThemeColors::from_scheme(&ColorScheme::for_mode(ThemeMode::Dark)).base;
+
+		assert_eq!(colors.bkg_tab_selected, Hsla::from(rgb(0xffffff)));
+		assert_eq!(colors.txt_tab_selected, Hsla::from(rgb(0x111111)));
+		assert_eq!(colors.txt_tab_inactive, Hsla::from(rgb(0xd4d4d4)));
+		assert_eq!(colors.bkg_tab_hover, Hsla::from(rgb(0x181818)));
+		assert_eq!(colors.bdr_tab_bar, Hsla::from(rgb(0x303030)));
+	}
+
+	#[test]
+	fn test_tab_colors_use_palette_swatches_in_light_mode() {
+		let scheme = ColorScheme::for_mode(ThemeMode::Light);
+		let colors = ThemeColors::from_scheme(&scheme).base;
+
+		assert_eq!(colors.bkg_tab_selected, Hsla::from(rgb(0xffffff)));
+		assert_eq!(colors.txt_tab_selected, scheme.chrome.s950());
+		assert_eq!(colors.txt_tab_inactive, scheme.slate.s800());
+		assert_eq!(colors.bkg_tab_hover, scheme.slate.s200());
+		assert_eq!(colors.bdr_tab_bar, scheme.slate.s300());
 	}
 
 	#[test]

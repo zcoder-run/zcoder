@@ -184,7 +184,7 @@ sequenceDiagram
 
 - `SpaceNavView`: bench list sidebar with a create button.
 
-- `RunPopupView`: interactive modal for User Prompt, AI Prompt, AI Response, and User Response. It reads live tab state and delegates activation to `BenchState`. `AiPromptView` lays out calls, roles, and stored fields; `ZcContentView` displays literal text without owning a scrollbar.
+- `RunPopupView`: interactive modal for User Prompt, AI Prompt, AI Response, and User Response. It renders a `TabContainerView` from live state and delegates activation to `BenchState`. The modal traverses tabs and AI Prompt message controls with Tab and Shift-Tab. `AiPromptView` lays out calls, roles, and stored fields; `ZcContentView` displays literal text without owning a scrollbar.
 
 - `BenchState`: benches, selection, latest run, refresh, submission, errors, and grouped run-popup state; created per `SpaceView`.
 
@@ -203,6 +203,8 @@ The rendered hierarchy is detailed in `dev/specs/spec-gui-layout.md`.
 - The popup checks availability before choosing an opening body. It tries AI Response, User Prompt, User Response, and AI Prompt in that order, advancing on absence but not on read failure.
 
 - `BenchState` caches bodies for the displayed run. A refresh marks cached entries stale without clearing visible content. Only the active body or an explicitly requested body is refreshed while the popup is open; inactive bodies are loaded when activated.
+
+- Tab focus is separate from selection. The popup keeps the active body and its scroll position while a different tab loads or fails, and restores each tab's own scroll position when returning to it within the modal.
 
 - Dismissal stops scheduling body refreshes while preserving the cache for the same run and connection. Bench or run replacement and disconnection clear the cache. Request identity, revision, and current tab intent prevent obsolete replies from replacing visible content.
 

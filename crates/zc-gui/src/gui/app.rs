@@ -1,5 +1,6 @@
 use super::actions::{bind_color_mode_shortcut, bind_keys, bind_zoom_shortcuts};
 use super::assets::AppAssets;
+use super::comp::bind_tab_bar_keys;
 use super::fmc::SpaceCatalogFmc;
 use super::global::UiPrefsState;
 use super::view::RootView;
@@ -53,6 +54,7 @@ pub fn run_app(
 		bind_zoom_shortcuts(app);
 		bind_color_mode_shortcut(app);
 		bind_keys(app);
+		bind_tab_bar_keys(app);
 		app.set_global(SpaceWindows::default());
 		setup_window_lifecycle(app);
 
