@@ -141,8 +141,8 @@ async fn handle_model_rpc_cmd(cmd: ModelRpcCmd) {
 						row.map(|row| RunTabAvailability {
 							user_prompt: row.user_prompt,
 							ai_prompt: row.ai_prompt,
-							ai_response: row.ai_response,
-							user_response: row.user_response,
+							ai_raw_response: row.ai_raw_response,
+							ai_user_response: row.ai_user_response,
 							finished: row.finished,
 						})
 					})

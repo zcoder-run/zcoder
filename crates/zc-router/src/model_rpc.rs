@@ -279,8 +279,12 @@ pub enum ModelRpcReply {
 pub struct RunTabAvailability {
 	pub user_prompt: bool,
 	pub ai_prompt: bool,
-	pub ai_response: bool,
-	pub user_response: bool,
+
+	#[serde(rename = "ai_response")]
+	pub ai_raw_response: bool,
+
+	#[serde(rename = "user_response")]
+	pub ai_user_response: bool,
 	pub finished: bool,
 }
 

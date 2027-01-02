@@ -7,8 +7,8 @@ use crate::gui::assets::AppIcon;
 use crate::gui::comp::{Bico, TextPopup, VerticalScrollbar};
 use crate::gui::theme::{MONO_FONT_FAMILY, ThemeColors};
 use gpui::{
-	AppContext, Context, Entity, Focusable, Hsla, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-	StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+	AppContext, Context, Div, Entity, Focusable, Hsla, InteractiveElement, IntoElement, ParentElement, Render,
+	SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::Disableable;
 use gpui_component::button::{Button, ButtonVariants};
@@ -246,9 +246,9 @@ impl SpaceView {
 		} else {
 			Some("Select a bench.")
 		};
-		let prompt = run
-			.and_then(|run| run.prompt.as_ref())
-			.map(|prompt| self.div_run_block(colors.bar_prompt, prompt.clone()));
+		let prompt = run.and_then(|run| run.prompt.as_ref()).map(|prompt| {
+			self.div_copyable_run_block(colors.bar_prompt, "copy-run-prompt", prompt.clone(), "Copy prompt", cx)
+		});
 		let work = run.map(|run| {
 			let run_id = run.id;
 			let can_show_details = state.connected();
@@ -320,9 +320,9 @@ impl SpaceView {
 			if let Some(error) = &run.error {
 				Some(self.div_run_block(colors.bar_error, error.clone()))
 			} else {
-				run.answer
-					.as_ref()
-					.map(|answer| self.div_run_block(colors.bar_answer, answer.clone()))
+				run.answer.as_ref().map(|answer| {
+					self.div_copyable_run_block(colors.bar_answer, "copy-run-answer", answer.clone(), "Copy response", cx)
+				})
 			}
 		});
 
@@ -365,7 +365,36 @@ impl SpaceView {
 			)
 	}
 
-	fn div_run_block(&self, marker: Hsla, content: impl IntoElement) -> impl IntoElement {
+	fn div_copyable_run_block(
+		&self,
+		marker: Hsla,
+		copy_id: &'static str,
+		text: impl Into<SharedString>,
+		tooltip: &'static str,
+		cx: &Context<Self>,
+	) -> Div {
+		let text = text.into();
+		self.div_run_block(
+			marker,
+			div()
+				// -- Layout
+				.flex()
+				.items_start()
+				.gap_2()
+				// -- Content
+				.child(
+					div()
+						// -- Layout
+						.flex_1()
+						.min_w_0()
+						// -- Content
+						.child(text.clone()),
+				)
+				.child(Bico::copy(copy_id, text, tooltip, cx)),
+		)
+	}
+
+	fn div_run_block(&self, marker: Hsla, content: impl IntoElement) -> Div {
 		div()
 			// -- Layout
 			.flex()

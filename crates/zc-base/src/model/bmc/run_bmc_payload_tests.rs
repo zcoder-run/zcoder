@@ -389,8 +389,8 @@ async fn test_model_run_bmc_tab_reads_preserve_text_and_scope() -> Result<()> {
 		.ok_or("Should find run metadata")?;
 
 	// -- Check
-	assert!(initial.user_prompt && initial.user_response);
-	assert!(!initial.ai_prompt && !initial.ai_response && !initial.finished);
+	assert!(initial.user_prompt && initial.ai_user_response);
+	assert!(!initial.ai_prompt && !initial.ai_raw_response && !initial.finished);
 	assert_eq!(stored_prompt.as_deref(), Some(prompt));
 	assert!(blank_response.is_none());
 	assert!(finished.finished);

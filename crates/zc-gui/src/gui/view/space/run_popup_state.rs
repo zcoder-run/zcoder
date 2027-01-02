@@ -27,8 +27,8 @@ pub(in crate::gui::view::space) struct RunPopupState {
 pub(in crate::gui::view::space) enum RunPopupTab {
 	UserPrompt,
 	AiPrompt,
-	AiResponse,
-	UserResponse,
+	AiRawResponse,
+	AiUserResponse,
 }
 
 #[derive(Clone)]
@@ -47,16 +47,16 @@ pub(in crate::gui::view::space) enum RunPopupFeedback {
 /// Tab order and metadata.
 impl RunPopupTab {
 	pub(in crate::gui::view::space) const ORDER: [Self; 4] =
-		[Self::UserPrompt, Self::AiPrompt, Self::AiResponse, Self::UserResponse];
+		[Self::UserPrompt, Self::AiPrompt, Self::AiRawResponse, Self::AiUserResponse];
 
-	const PREFERENCE: [Self; 4] = [Self::AiResponse, Self::UserPrompt, Self::UserResponse, Self::AiPrompt];
+	const PREFERENCE: [Self; 4] = [Self::AiRawResponse, Self::UserPrompt, Self::AiUserResponse, Self::AiPrompt];
 
 	pub(in crate::gui::view::space) fn label(self) -> &'static str {
 		match self {
 			Self::UserPrompt => "User Prompt",
 			Self::AiPrompt => "AI Prompt",
-			Self::AiResponse => "AI Response",
-			Self::UserResponse => "User Response",
+			Self::AiRawResponse => "AI Raw Response",
+			Self::AiUserResponse => "AI User Response",
 		}
 	}
 
@@ -64,8 +64,8 @@ impl RunPopupTab {
 		match self {
 			Self::UserPrompt => availability.user_prompt,
 			Self::AiPrompt => availability.ai_prompt,
-			Self::AiResponse => availability.ai_response,
-			Self::UserResponse => availability.user_response,
+			Self::AiRawResponse => availability.ai_raw_response,
+			Self::AiUserResponse => availability.ai_user_response,
 		}
 	}
 }
@@ -216,22 +216,22 @@ struct Request {
 /// Request identity and scheduling.
 impl RunPopupState {
 	fn entry(&self, tab: RunPopupTab) -> &TabEntry {
-		let [user_prompt, ai_prompt, ai_response, user_response] = &self.entries;
+		let [user_prompt, ai_prompt, ai_raw_response, ai_user_response] = &self.entries;
 		match tab {
 			RunPopupTab::UserPrompt => user_prompt,
 			RunPopupTab::AiPrompt => ai_prompt,
-			RunPopupTab::AiResponse => ai_response,
-			RunPopupTab::UserResponse => user_response,
+			RunPopupTab::AiRawResponse => ai_raw_response,
+			RunPopupTab::AiUserResponse => ai_user_response,
 		}
 	}
 
 	fn entry_mut(&mut self, tab: RunPopupTab) -> &mut TabEntry {
-		let [user_prompt, ai_prompt, ai_response, user_response] = &mut self.entries;
+		let [user_prompt, ai_prompt, ai_raw_response, ai_user_response] = &mut self.entries;
 		match tab {
 			RunPopupTab::UserPrompt => user_prompt,
 			RunPopupTab::AiPrompt => ai_prompt,
-			RunPopupTab::AiResponse => ai_response,
-			RunPopupTab::UserResponse => user_response,
+			RunPopupTab::AiRawResponse => ai_raw_response,
+			RunPopupTab::AiUserResponse => ai_user_response,
 		}
 	}
 
@@ -342,8 +342,8 @@ impl RunPopupState {
 		let reply = match tab {
 			RunPopupTab::UserPrompt => TabReply::Text(fmc.user_prompt(run_id, cx)),
 			RunPopupTab::AiPrompt => TabReply::AiPrompts(fmc.ai_prompts(run_id, cx)),
-			RunPopupTab::AiResponse => TabReply::AiResponses(fmc.raw_responses(run_id, cx)),
-			RunPopupTab::UserResponse => TabReply::Text(fmc.user_response(run_id, cx)),
+			RunPopupTab::AiRawResponse => TabReply::AiRawResponses(fmc.raw_responses(run_id, cx)),
+			RunPopupTab::AiUserResponse => TabReply::Text(fmc.user_response(run_id, cx)),
 		};
 		let revision = self.revision;
 		let token = Rc::new(());
@@ -414,7 +414,7 @@ impl RunPopupState {
 enum TabReply {
 	Text(Option<Task<BenchRpcResult<Option<String>>>>),
 	AiPrompts(Option<Task<BenchRpcResult<Vec<RunAiPrompt>>>>),
-	AiResponses(Option<Task<BenchRpcResult<Vec<RunRawResponse>>>>),
+	AiRawResponses(Option<Task<BenchRpcResult<Vec<RunRawResponse>>>>),
 }
 
 /// Convert transport replies to tab content without modifying the displayed text.
@@ -430,7 +430,7 @@ impl TabReply {
 				}
 				Ok((!calls.is_empty()).then(|| RunPopupContent::AiPrompts(calls.into())))
 			}
-			Self::AiResponses(Some(task)) => {
+			Self::AiRawResponses(Some(task)) => {
 				let responses = task.await?;
 				Ok(responses
 					.iter()

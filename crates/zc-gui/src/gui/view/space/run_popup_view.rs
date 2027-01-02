@@ -44,8 +44,8 @@ impl RunPopupTab {
 		match self {
 			Self::UserPrompt => "run-popup-user-prompt",
 			Self::AiPrompt => "run-popup-ai-prompt",
-			Self::AiResponse => "run-popup-ai-response",
-			Self::UserResponse => "run-popup-user-response",
+			Self::AiRawResponse => "run-popup-ai-raw-response",
+			Self::AiUserResponse => "run-popup-ai-user-response",
 		}
 	}
 }
@@ -319,8 +319,12 @@ impl RunPopupTab {
 		match self {
 			Self::UserPrompt => ("show-user-prompt", "Show submitted prompt", AppIcon::run_prompt()),
 			Self::AiPrompt => ("show-ai-prompt", "Show stored AI requests", AppIcon::run_prompt()),
-			Self::AiResponse => ("show-ai-response", "Show raw responses", AppIcon::run_response()),
-			Self::UserResponse => ("show-user-response", "Show processed answer", AppIcon::run_response()),
+			Self::AiRawResponse => ("show-ai-raw-response", "Show raw AI responses", AppIcon::run_response()),
+			Self::AiUserResponse => (
+				"show-ai-user-response",
+				"Show the processed AI response for the user",
+				AppIcon::run_response(),
+			),
 		}
 	}
 }
@@ -334,8 +338,8 @@ impl RunPopupTab {
 		match self {
 			Self::UserPrompt => "No submitted prompt available.",
 			Self::AiPrompt => "No stored AI prompt available.",
-			Self::AiResponse => "No raw AI response available.",
-			Self::UserResponse => "No final response available",
+			Self::AiRawResponse => "No AI raw response available.",
+			Self::AiUserResponse => "No AI user response available.",
 		}
 	}
 }

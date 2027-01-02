@@ -1,5 +1,5 @@
 use crate::gui::assets::AppIcon;
-use crate::gui::comp::{Ico, ZcContentRenderMode, ZcContentView};
+use crate::gui::comp::{Bico, Ico, ZcContentRenderMode, ZcContentView};
 use crate::gui::theme::ThemeColors;
 use gpui::{
 	App, InteractiveElement, IntoElement, ParentElement, Rems, RenderOnce, StatefulInteractiveElement, Styled,
@@ -65,7 +65,7 @@ impl RenderOnce for AiPromptView {
 				self.calls
 					.iter()
 					.enumerate()
-					.map(|(index, call)| self.div_call(index, call, multiple, theme, role_width)),
+					.map(|(index, call)| self.div_call(index, call, multiple, theme, role_width, app)),
 			)
 	}
 }
@@ -79,6 +79,7 @@ impl AiPromptView {
 		multiple: bool,
 		theme: &ThemeColors,
 		role_width: Rems,
+		app: &App,
 	) -> impl IntoElement + use<> {
 		div()
 			.id(format!("ai-prompt-call-{}", call.call_number))
@@ -95,7 +96,7 @@ impl AiPromptView {
 				} else {
 					&[]
 				};
-				self.div_message([index, message_index], message, request_fields, theme, role_width)
+				self.div_message([index, message_index], message, request_fields, theme, role_width, app)
 			}))
 			.children(
 				(call.messages.is_empty() && !call.request_fields.is_empty())
@@ -110,9 +111,11 @@ impl AiPromptView {
 		request_fields: &[RunAiPromptField],
 		theme: &ThemeColors,
 		role_width: Rems,
+		app: &App,
 	) -> impl IntoElement + use<> {
 		let [_, index] = key;
 		let expanded = message.role.eq_ignore_ascii_case("user") ^ self.toggled_messages.contains(&key);
+		let copy_text = message.text.as_deref().unwrap_or(&message.content_json);
 		div()
 			// -- Identity
 			.id(format!("ai-prompt-message-{index}"))
@@ -122,7 +125,17 @@ impl AiPromptView {
 			.gap_1()
 			.min_w_0()
 			// -- Content
-			.child(self.div_message_header(key, message, request_fields, expanded, theme, role_width))
+			.child(
+				div()
+					// -- Layout
+					.flex()
+					.items_center()
+					.gap_2()
+					.min_w_0()
+					// -- Content
+					.child(self.div_message_header(key, message, request_fields, expanded, theme, role_width))
+					.child(Bico::copy("copy-message", copy_text.to_owned(), "Copy message", app)),
+			)
 			.children(expanded.then(|| self.div_message_body(message)))
 	}
 
@@ -166,7 +179,7 @@ impl AiPromptView {
 			// -- Layout
 			.flex()
 			.items_center()
-			.w_full()
+			.flex_1()
 			.gap_2()
 			.px_2()
 			.py_1()

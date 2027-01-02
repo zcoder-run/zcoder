@@ -158,8 +158,8 @@ impl RunBmc {
 				        EXISTS (SELECT 1 FROM aixc AS x WHERE x.run_id = r.id
 				                AND x.prompt_uc_id IS NOT NULL) AS ai_prompt,
 				        EXISTS (SELECT 1 FROM aixc AS x WHERE x.run_id = r.id
-				                AND x.answer_uc_id IS NOT NULL) AS ai_response,
-				        r.answer_uc_id IS NOT NULL AS user_response,
+				                AND x.answer_uc_id IS NOT NULL) AS ai_raw_response,
+				        r.answer_uc_id IS NOT NULL AS ai_user_response,
 				        (r.end IS NOT NULL OR r.end_state IS NOT NULL) AS finished
 				 FROM run AS r WHERE r.space_id = ?1 AND r.id = ?2",
 				(space_id, run_id),
@@ -280,8 +280,8 @@ impl RunBmc {
 pub(crate) struct StoredRunTabAvailability {
 	pub(crate) user_prompt: bool,
 	pub(crate) ai_prompt: bool,
-	pub(crate) ai_response: bool,
-	pub(crate) user_response: bool,
+	pub(crate) ai_raw_response: bool,
+	pub(crate) ai_user_response: bool,
 	pub(crate) finished: bool,
 }
 

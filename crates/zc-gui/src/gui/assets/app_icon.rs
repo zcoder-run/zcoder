@@ -4,6 +4,7 @@ pub(in crate::gui) struct AppIcon;
 
 /// Asset paths.
 impl AppIcon {
+	pub(super) const CB_COPY: &'static str = "ico_cb_copy.svg";
 	pub(super) const CHEVRON_DOWN: &'static str = "ico_chevron_down.svg";
 	pub(super) const GLOBAL: &'static str = "ico_global.svg";
 	pub(super) const ROBOT: &'static str = "ico_robot.svg";
@@ -18,6 +19,10 @@ impl AppIcon {
 
 /// Named SVG constructors.
 impl AppIcon {
+	pub(in crate::gui) fn cb_copy() -> Svg {
+		svg().path(Self::CB_COPY)
+	}
+
 	pub(in crate::gui) fn chevron_down() -> Svg {
 		svg().path(Self::CHEVRON_DOWN)
 	}

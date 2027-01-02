@@ -280,8 +280,8 @@ async fn test_model_run_bmc_ai_prompt_payloads_keep_call_gaps() -> Result<()> {
 
 	// -- Check
 	assert_eq!(prompts, [(1, first), (3, third)]);
-	assert!(tabs.ai_prompt && tabs.ai_response);
-	assert!(!tabs.user_prompt && !tabs.user_response);
+	assert!(tabs.ai_prompt && tabs.ai_raw_response);
+	assert!(!tabs.user_prompt && !tabs.ai_user_response);
 	assert!(RunBmc::ai_prompt_payloads(&mm, Id::default(), run_id).await?.is_empty());
 	Ok(())
 }

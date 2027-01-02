@@ -83,6 +83,7 @@ mod tests {
 		}
 
 		for path in [
+			AppIcon::CB_COPY,
 			AppIcon::CHEVRON_DOWN,
 			AppIcon::GLOBAL,
 			AppIcon::ROBOT,

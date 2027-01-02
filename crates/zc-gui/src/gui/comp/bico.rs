@@ -1,7 +1,8 @@
 use super::ico::Ico;
+use crate::gui::assets::AppIcon;
 use gpui::{
-	App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString,
-	Styled, Svg, Window, div, rems,
+	App, ClickEvent, ClipboardItem, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+	SharedString, Styled, Svg, Window, div, rems,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{ActiveTheme as _, Disableable, Sizable};
@@ -31,6 +32,18 @@ impl Bico {
 			selected,
 			disabled: false,
 		}
+	}
+
+	pub(in crate::gui) fn copy(
+		id: impl Into<ElementId>,
+		text: impl Into<SharedString>,
+		tooltip: &'static str,
+		app: &App,
+	) -> Self {
+		let text = text.into();
+		Self::svg(id, AppIcon::cb_copy(), false, app)
+			.tooltip(tooltip)
+			.on_click(move |_, _, app| app.write_to_clipboard(ClipboardItem::new_string(text.to_string())))
 	}
 }
 
