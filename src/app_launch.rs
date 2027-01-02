@@ -451,7 +451,7 @@ mod tests {
 	fn test_app_launch_try_claim_holds_until_last_handle_closes() -> Result<()> {
 		// -- Setup & Fixtures
 		let dir = simple_fs::current_dir()?
-			.join("tests-data")
+			.join(".tmp/tests-data")
 			.join(".tmp")
 			.join("test_app_launch_try_claim_holds_until_last_handle_closes");
 		simple_fs::ensure_dir(&dir)?;

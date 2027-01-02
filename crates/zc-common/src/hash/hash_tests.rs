@@ -34,7 +34,7 @@ fn test_hash_b3_hash_stream_binary() -> Result<()> {
 fn test_hash_b3_hash_file_matches_blake3() -> Result<()> {
 	// -- Setup & Fixtures
 	let content = b"hello file";
-	let dir = SPath::new("tests-data/.tmp/test_hash_b3_hash_file_matches_blake3");
+	let dir = SPath::new(".tmp/tests-data/.tmp/test_hash_b3_hash_file_matches_blake3");
 	let path = dir.join("content.txt");
 	ensure_file_dir(&path)?;
 	std::fs::write(path.as_std_path(), content)?;
